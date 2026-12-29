@@ -1,13 +1,14 @@
 ---
-description: Explains what taintwall and taintwall-mcp protect against in Claude Code and what they do not cover. Use when the user asks what taintwall does, whether a server is protected, or why a tool call is waiting for approval.
+name: about
+description: 'Explains what taintwall and taintwall-mcp protect against in an AI client such as Claude Code or GitHub Copilot CLI, and what they do not cover. Use when the user asks what taintwall does, whether a server is protected, or why a tool call is waiting for approval.'
 ---
 
 # What taintwall does, and its limits
 
-taintwall-mcp is a proxy that sits between Claude Code and one MCP server that runs over stdio:
+taintwall-mcp is a proxy that sits between your AI client (Claude Code, GitHub Copilot CLI or another) and one MCP server that runs over stdio:
 
 ```
-Claude Code  <->  taintwall-mcp  <->  MCP server
+AI client  <->  taintwall-mcp  <->  MCP server
 ```
 
 ## When it helps
@@ -29,8 +30,8 @@ neither, every tool call waits for approval.
 ## Limits
 
 - **stdio servers only.** Remote MCP servers (`http`, `sse`, `ws`) are not covered.
-- **Only calls through the proxy.** Claude Code's own tools (Bash, Edit, Write, WebFetch), other MCP servers, and any
-  server not wrapped run with no taintwall check. Run `/taintwall:check` to find gaps.
+- **Only calls through the proxy.** The client's own built-in tools (shell, file edits, web fetch), other MCP servers,
+  and any server not wrapped run with no taintwall check. Run the taintwall `check` skill to find gaps.
 - **Taint is per server.** If the agent reads through one server and sends through another, each proxy sees only its
   own side.
 - **Resource reads and prompts are not gated.** They taint the session and are redacted, but they always run.

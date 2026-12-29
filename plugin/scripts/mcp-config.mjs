@@ -65,6 +65,9 @@ export function mask(args) {
   return out;
 }
 
+/** taintwall-mcp release that wrap pins. Bump with each plugin release after testing it. */
+export const TW_MCP = "taintwall-mcp@0.6.0";
+
 const PKG_TW = /^taintwall(-mcp)?(@[\w.^~<>=*-]+)?$/;
 const BIN_TW = /^taintwall-mcp(@[\w.^~<>=*-]+)?$/;
 
@@ -201,11 +204,11 @@ function wrap(o, project) {
   if (isGuarded(s)) throw new UserError(`${o.name} already runs through taintwall-mcp`);
   if (mentionsTaintwall(s)) throw new UserError(`${o.name} already mentions taintwall in its command. Check it by hand (or run taintwall check) instead of wrapping it again`);
   if (unwrapCmd(s.command, Array.isArray(s.args) ? s.args.map(String) : []).windows) {
-    throw new UserError(`${o.name} runs through Windows cmd. This plugin does not rewrite cmd entries. Edit it by hand: keep "cmd /c" and put "npx -y taintwall-mcp --" right after it`);
+    throw new UserError(`${o.name} runs through Windows cmd. This plugin does not rewrite cmd entries. Edit it by hand: keep "cmd /c" and put "npx -y ${TW_MCP} --" right after it`);
   }
 
   const oldArgs = Array.isArray(s.args) ? s.args.map(String) : [];
-  const newArgs = ["-y", "taintwall-mcp", ...(o.preset ? ["--preset", o.preset] : []), "--", String(s.command), ...oldArgs];
+  const newArgs = ["-y", TW_MCP, ...(o.preset ? ["--preset", o.preset] : []), "--", String(s.command), ...oldArgs];
   const next = { ...s, command: "npx", args: newArgs };
   const code = confirmCode(src.file, s, next);
   const writable = src.scope === "project";

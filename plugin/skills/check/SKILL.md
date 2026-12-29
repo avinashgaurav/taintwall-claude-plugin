@@ -1,5 +1,6 @@
 ---
-description: Run taintwall check to find MCP servers and agent tools that do not go through taintwall, and summarize the gaps. Use when the user asks which tools or MCP servers are unguarded.
+name: check
+description: 'Run taintwall check to find MCP servers and agent tools that do not go through taintwall, and summarize the gaps. Use when the user asks which tools or MCP servers are unguarded.'
 argument-hint: "[path] [--user-configs] [--all-projects] [--lenient]"
 disable-model-invocation: true
 ---
@@ -12,12 +13,16 @@ reports. It changes nothing.
 
 Arguments from the user: $ARGUMENTS
 
+If that line still shows a placeholder that starts with a dollar sign instead of real text (some clients, such as
+GitHub Copilot CLI, do not fill it in), take the arguments from the user's message instead, and never pass the
+placeholder on to a command.
+
 ## Run it
 
 Tell the user it runs `npx`, which downloads the `taintwall` package the first time. Then run:
 
 ```bash
-npx -y -p taintwall taintwall check --json $ARGUMENTS
+npx -y -p taintwall@0.6.0 taintwall check --json $ARGUMENTS
 ```
 
 Options the user can pass: a path (default: the current folder), `--user-configs` (also read their own configs:
@@ -35,7 +40,9 @@ Give a short summary:
 - the number of gaps, then one line per gap: file and line, kind, name, and its `fix`;
 - remote MCP servers: say the proxy cannot cover them (stdio only). The user can accept one with a reason in
   `taintwall-check.json` (see https://github.com/avinashgaurav/taintwall/blob/main/docs/check.md#accepting-an-mcp-server);
-- stdio servers in Claude Code's config: offer `/taintwall:guard` to wrap them;
+- stdio servers in Claude Code's config: in Claude Code, offer `/taintwall:guard` to wrap them. In other clients,
+  `guard` is not available: say the user can wrap a server by hand so it runs as
+  `npx -y taintwall-mcp@0.6.0 [--preset filesystem] -- <original command>`;
 - what was covered, accepted and ignored, as counts.
 
 Always add: this is a heuristic. "No gaps found" does not prove every tool is guarded. It can miss tools and it can

@@ -1,6 +1,6 @@
 {
   "name": "taintwall",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Put stdio MCP servers behind taintwall-mcp, see and answer pending approvals, and run taintwall check for unguarded tools. Every config change is shown first and made only after you say yes.",
   "author": {
     "name": "Avinash Gaurav",

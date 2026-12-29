@@ -1,5 +1,6 @@
 ---
-description: Show which of this project's MCP servers are not behind taintwall-mcp, and put one stdio server behind it after the user says yes. Use when the user asks to guard, protect or wrap an MCP server with taintwall.
+name: guard
+description: 'Show which of this project''s MCP servers are not behind taintwall-mcp, and put one stdio server behind it after the user says yes. Use when the user asks to guard, protect or wrap an MCP server with taintwall.'
 argument-hint: "[server-name]"
 disable-model-invocation: true
 ---
@@ -7,9 +8,23 @@ disable-model-invocation: true
 # Guard an MCP server with taintwall-mcp
 
 Goal: show the user which MCP servers run without taintwall, then rewrite one stdio server entry so it runs as
-`npx -y taintwall-mcp [--preset filesystem] -- <original command>`. Change nothing until the user says yes to the exact change.
+`npx -y taintwall-mcp@0.6.0 [--preset filesystem] -- <original command>`. Change nothing until the user says yes to the exact change.
 
 The user may have named a server: $ARGUMENTS
+
+## 0. Claude Code only
+
+This skill reads and edits Claude Code's MCP config (`.mcp.json`, `~/.claude.json`) with a script that ships with the
+Claude Code plugin. It does not read or edit any other client's config, including GitHub Copilot CLI's.
+
+If you are not running in Claude Code (for example in GitHub Copilot CLI), or the path in the next line is empty or
+still shows a literal `${...}` placeholder, stop here:
+
+`${CLAUDE_PLUGIN_ROOT}/scripts/mcp-config.mjs`
+
+Tell the user that `guard` works only in Claude Code, that nothing was changed, and offer the `check` skill to list
+unguarded servers. To guard a server in another client, they edit that client's MCP config by hand so the server runs
+as `npx -y taintwall-mcp@0.6.0 [--preset filesystem] -- <original command>`. Do not edit another client's config for them.
 
 ## 1. List the servers (read only)
 
@@ -104,7 +119,7 @@ Then tell the user:
   terminal (see `/taintwall:approvals`).
 
 If the server's entry has env variables with key or token names (`envNames`), mention, as an option only, that
-taintwall can hold the key instead of the config: `npx -y taintwall-mcp secret set <name>` and `secret allow`, run by
+taintwall can hold the key instead of the config: `npx -y taintwall-mcp@0.6.0 secret set <name>` and `secret allow`, run by
 the user in a terminal. See
 https://github.com/avinashgaurav/taintwall/blob/main/docs/mcp-proxy.md#keep-keys-out-of-the-ai-app. Do not run these
 yourself.
