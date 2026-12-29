@@ -20,67 +20,85 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/mcp-config.mjs" list
 ```
 
 It reads `.mcp.json` in the current folder (project scope) and `~/.claude.json` (local scope for this folder, and user
-scope). It prints each server's scope, status, command and arguments. It never prints `env` values or headers, and it
-hides argument values that look like keys or tokens. Do not open those files yourself to read env values.
+scope). It prints each server's scope, status, command and arguments. It never prints `env` values or headers. It hides
+argument values that may be secrets (`NAME=value`, values after `-e`, `--env`, `--header` or a key-like flag, token-shaped
+strings) and the user, password and query of every URL. Do not open those files yourself to read env values.
 
 Show the user a short table: name, scope, status. Status is one of:
 
 - `guarded`: already runs through taintwall-mcp. Nothing to do.
-- `unguarded`: a stdio server with no proxy. This plugin can wrap it.
+- `unguarded`: a stdio server with no proxy. This plugin can propose a change.
 - `remote`: an `http`, `sse` or `ws` server. Say plainly that taintwall-mcp only runs stdio servers, so it cannot cover
   this one, and that its tool calls do not go through taintwall. Never change a remote entry.
+- `mentions taintwall ...`: something taintwall-related in a form the script does not know. Leave it alone and suggest
+  `/taintwall:check`.
 - `disabled`: skipped.
 
-If the user uses Claude Desktop, Cursor or another client too, say this plugin only edits Claude Code's own config, and
-suggest `/taintwall:check` with `--user-configs` to see the rest.
+If the user uses Claude Desktop, Cursor or another client too, say this plugin only handles Claude Code's own config,
+and suggest `/taintwall:check --user-configs` to see the rest.
 
-## 2. Propose one change
+## 2. Show the change (dry run, writes nothing)
 
 Ask which unguarded server to wrap, unless the user already named one. Add `--preset filesystem` only when the server
 runs `@modelcontextprotocol/server-filesystem`; there is no other preset.
-
-Print the change without writing it:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/mcp-config.mjs" wrap --name <server> --scope <project|local|user> [--preset filesystem]
 ```
 
-Show the user, before anything is written:
+The script refuses remote, disabled and already guarded servers, and any Windows `cmd /c` entry (it tells the user how to
+edit that one by hand). Pass its message on as it is.
 
-- the file that will change, and the scope;
+Show the user, before anything else:
+
 - `command` and `args` before and after, as a diff;
 - that `env`, `cwd` and every other field stay as they are (`keptAsIs`);
-- that a backup of the file is saved next to it first;
+- `willWrite`: for project scope, the `.mcp.json` path. For local or user scope, nothing is written: the plugin never
+  edits `~/.claude.json` (Claude Code rewrites it while it runs). The user gets `claude mcp` commands to run instead;
+- the `confirm` code;
 - what it means in use. With `--preset filesystem`: reads run freely, and once the session has read a file, each write
   waits for a person. Without a preset or a config file: **every tool call waits for a person's approval**. To let
   safe tools run freely, the user writes a `taintwall.mcp.json` and adds `--config /abs/path/taintwall.mcp.json`
   (see https://github.com/avinashgaurav/taintwall/blob/main/docs/mcp-proxy.md#config). Offer to help write one; do not
   create it unless asked.
 
-Then ask: "Write this change to <file>? (yes/no)". Anything but a clear yes means no change.
+Then ask: "Make this change? Confirm code <code>. (yes/no)". Anything but a clear yes means stop here.
 
-## 3. Apply, only after yes
+## 3. Only after yes
+
+Run the same command with `--apply --confirm <code>`, using the code the user just saw:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/mcp-config.mjs" wrap --name <server> --scope <scope> [--preset filesystem] --apply
+node "${CLAUDE_PLUGIN_ROOT}/scripts/mcp-config.mjs" wrap --name <server> --scope <scope> [--preset filesystem] --apply --confirm <code>
 ```
 
-Then run `list` again and confirm the server now shows `guarded`. Tell the user:
+The script refuses a missing or different code, and refuses if the file changed since the dry run.
 
-- restart Claude Code (or reconnect the server in `/mcp`) so it starts through the proxy;
+**Project scope:** it writes `.mcp.json` (through a temp file and a rename) and saves a backup in a private temp folder.
+Tell the user the backup path, that copying it back undoes the change, and to restart Claude Code or reconnect the
+server in `/mcp`. Run `list` again and confirm the server shows `guarded`.
+
+**Local or user scope:** nothing is written to `~/.claude.json`. The script saves the new entry to a private temp file
+(mode 600; it may hold env values) and prints `runYourself`: a `claude mcp remove` and `claude mcp add-json ... -`
+command line that reads that file on stdin. Give the user those lines to run in their own terminal, after they quit other
+Claude Code sessions. Do not run them yourself. After they say it is done, run `list` to confirm.
+
+Then tell the user:
+
 - the first start downloads `taintwall-mcp` with npx;
-- to undo, copy the backup file back over the original;
-- when a call needs approval, the tool result says so. They answer it in their own terminal (see `/taintwall:approvals`).
+- when a call needs approval, the client may ask with a yes/no form, or the tool result gives an id to answer in a
+  terminal (see `/taintwall:approvals`).
 
-If the server's entry has env variables with key or token names (the list shows `envNames`), mention, as an option
-only, that taintwall can hold the key instead of the config: `npx -y taintwall-mcp secret set <name>` and
-`secret allow`, run by the user in a terminal. See
+If the server's entry has env variables with key or token names (`envNames`), mention, as an option only, that
+taintwall can hold the key instead of the config: `npx -y taintwall-mcp secret set <name>` and `secret allow`, run by
+the user in a terminal. See
 https://github.com/avinashgaurav/taintwall/blob/main/docs/mcp-proxy.md#keep-keys-out-of-the-ai-app. Do not run these
 yourself.
 
 ## Rules
 
-- One server per change, and only after a yes for that exact change.
-- Never edit a remote server, a disabled server, or one that is already guarded.
+- One server per change, and `--apply` only with the confirm code the user said yes to.
+- Never write `~/.claude.json`, by script or by hand.
+- Never edit a remote server, a disabled server, a `cmd /c` entry, or one that is already guarded.
 - Never print or copy env values, headers or hidden arguments.
 - Never add taintwall commands to Claude Code's allowed-commands list.

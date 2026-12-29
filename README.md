@@ -23,14 +23,20 @@ claude plugin marketplace add avinashgaurav/taintwall-claude-plugin
 claude plugin install taintwall@taintwall
 ```
 
+Or in one step (Claude Code v2.1.275 or later in a session, v2.1.292 or later in the shell):
+
+```text
+/plugin install taintwall --marketplace avinashgaurav/taintwall-claude-plugin
+```
+
 Needs Node 20 or later (for `npx`).
 
 ## Commands
 
 | Command | What it does | Changes anything? |
 |---|---|---|
-| `/taintwall:guard [server]` | Lists the MCP servers in `.mcp.json` and `~/.claude.json` with their status (guarded, unguarded, remote). For one stdio server, shows a diff that rewrites it to `npx -y taintwall-mcp [--preset filesystem] -- <original command>`. | Only after you say yes. Saves a backup first. |
-| `/taintwall:approvals [id]` | Runs `taintwall-mcp pending` or `show <id>` and gives you the `approve` / `deny` command to run in your own terminal. | No. Claude never approves for you. |
+| `/taintwall:guard [server]` | Lists the MCP servers in `.mcp.json` and `~/.claude.json` with their status (guarded, unguarded, remote). For one stdio server, shows a diff that rewrites it to `npx -y taintwall-mcp [--preset filesystem] -- <original command>`, with a confirm code. | Project `.mcp.json`: only after you say yes to that code, with a backup in a private temp folder. `~/.claude.json`: never written; you get `claude mcp` commands to run yourself. |
+| `/taintwall:approvals [id]` | Runs `taintwall-mcp pending` or `show <id>` (npx may download taintwall) and gives you the `approve` / `deny` command to run in your own terminal. | No. Claude never approves for you. |
 | `/taintwall:check [path] [--user-configs]` | Runs `npx -y -p taintwall taintwall check` and summarizes the gaps. | No. It only reports. |
 
 A fourth skill, `taintwall:about`, explains what taintwall covers and what it does not. Claude loads it when you ask.
@@ -41,11 +47,14 @@ A fourth skill, `taintwall:about`, explains what taintwall covers and what it do
 - **stdio servers only.** Remote MCP servers (`http`, `sse`, `ws`) are not covered. `guard` lists them and leaves them alone.
 - **Only calls that go through the proxy.** Claude Code's own tools (Bash, Edit, WebFetch) and servers you have not
   wrapped get no taintwall check.
-- **Claude Code's config only.** `guard` edits `.mcp.json` and `~/.claude.json`. Use `check --user-configs` to see
-  Claude Desktop, Cursor and other clients.
+- **Claude Code's config only.** `guard` reads `.mcp.json` and `~/.claude.json`, and writes only `.mcp.json`. Use
+  `check --user-configs` to see Claude Desktop, Cursor and other clients.
+- **Approvals.** If your client supports MCP elicitation, taintwall-mcp asks in the client with a yes or no form.
+  Otherwise, or when an argument is too long for the form, you answer in a terminal.
 - **No preset or config means every call waits.** Only the `filesystem` preset exists. For other servers, write a
   `taintwall.mcp.json` ([how](https://github.com/avinashgaurav/taintwall/blob/main/docs/mcp-proxy.md#config)).
-- Windows entries that start with `cmd /c` are not detected as guarded.
+- **Windows `cmd /c` entries** are detected as guarded when they run taintwall-mcp, but `guard` does not rewrite them.
+  It tells you how to edit one by hand.
 
 ## What this plugin does not do
 
@@ -53,6 +62,13 @@ A fourth skill, `taintwall:about`, explains what taintwall covers and what it do
 - No telemetry. The only network use is `npx` fetching taintwall when you run a command.
 - Never runs `taintwall-mcp approve` or `deny`. Those need a terminal so that a person sees the call.
 - Never prints `env` values or headers from your config.
+
+## Development
+
+```bash
+npm test
+claude plugin validate ./plugin && claude plugin validate .
+```
 
 ## Links
 

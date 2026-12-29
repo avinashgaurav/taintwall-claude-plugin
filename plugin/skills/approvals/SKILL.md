@@ -5,12 +5,17 @@ argument-hint: "[approval-id]"
 
 # taintwall approvals
 
-When taintwall-mcp holds a call, the tool result says it did not run and gives an approval id. Only a person can
-answer it. This skill shows what is waiting and gives the user the exact command to run. It never answers for them.
+When taintwall-mcp holds a call, it first tries to ask in the client: if the client supports MCP elicitation, the user
+sees a yes or no form that shows the call, and answers there. It falls back to the terminal when the form is closed
+without an answer, the call is cancelled, the client has no elicitation, or an argument had to be cut short on the form.
+Then the tool result says the call did not run and gives an approval id. Only a person can answer it. This skill shows
+what is waiting and gives the user the exact command to run. It never answers for them.
 
 The user may have given an id: $ARGUMENTS
 
 ## Show what is waiting (read only)
+
+These run through `npx`, which may download the `taintwall` package the first time. Say so once.
 
 ```bash
 npx -y -p taintwall taintwall-mcp pending

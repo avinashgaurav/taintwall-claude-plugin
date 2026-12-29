@@ -2,74 +2,118 @@
 // Lists the MCP servers in Claude Code's config files and puts one stdio server behind taintwall-mcp.
 //
 //   node mcp-config.mjs list [--project <dir>]
-//   node mcp-config.mjs wrap --name <server> --scope project|local|user [--project <dir>] [--preset filesystem] [--apply]
+//   node mcp-config.mjs wrap --name <server> --scope project|local|user [--project <dir>] [--preset filesystem]
+//   node mcp-config.mjs wrap ... --apply --confirm <code>
 //
-// Without --apply, wrap only prints the change. With --apply it saves a backup next to the file, then writes the one
-// entry. It never prints env values or headers, and it hides argument values that look like keys or tokens.
-// No network, no dependencies.
-import { copyFileSync, existsSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
-import { homedir } from "node:os";
-import { join, resolve, basename } from "node:path";
+// wrap without --apply only prints the change and a confirm code. --apply needs that exact code, so nothing is written
+// unless the person saw this exact change. Only the project's .mcp.json is ever written. For a server in
+// ~/.claude.json (local or user scope) it prints `claude mcp` commands for the person to run; it never writes that file.
+// It never prints env values or headers, and it hides argument values that may be secrets. No network, no dependencies.
+import { createHash, randomBytes } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
-const SECRETISH = /(key|token|secret|pass|pwd|auth|credential|cookie|session|bearer)/i;
+const SECRETISH = /(key|token|secret|pass|pwd|auth|credential|cookie|session|bearer|private|signature|dsn)/i;
+const ENV_FLAGS = new Set(["-e", "--env", "--env-var", "--environment", "-E", "--set-env"]);
+const HEADER_FLAGS = new Set(["-H", "--header", "--headers"]);
+const TOKEN_SHAPE = /^(sk|pk|rk|ghp|gho|ghs|ghu|github_pat|glpat|xox[abpr]|AKIA|ASIA|AIza|eyJ|ya29|npm_)[-_.A-Za-z0-9]{6,}/;
 
-function parse(argv) {
-  const o = { _: [] };
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === "--apply") o.apply = true;
-    else if (a === "--name" || a === "--scope" || a === "--project" || a === "--preset") {
-      const v = argv[++i];
-      if (v === undefined) fail(`${a} needs a value`);
-      o[a.slice(2)] = v;
-    } else o._.push(a);
-  }
-  return o;
+class UserError extends Error {}
+
+/** A URL with its user and password, query and fragment removed. Text that is not a URL comes back as it is. */
+export function cleanUrls(text) {
+  return String(text)
+    .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/?#@]*@/gi, "$1[hidden]@")
+    .replace(/([a-z][a-z0-9+.-]*:\/\/[^\s?#]*)[?#]\S*/gi, "$1?[hidden]");
 }
 
-function fail(msg) {
-  process.stderr.write(`mcp-config: ${msg}\n`);
-  process.exit(2);
-}
-
-/** Argument list with values that look like secrets replaced by [hidden]. */
-function mask(args) {
+/** Argument list with values that may be secrets replaced by [hidden]. */
+export function mask(args) {
   const out = [];
   let hideNext = false;
-  for (const a of args.map(String)) {
-    if (hideNext) { out.push("[hidden]"); hideNext = false; continue; }
+  let prev = "";
+  for (const raw of args.map(String)) {
+    const a = cleanUrls(raw);
+    const p = prev;
+    prev = raw;
+    if (hideNext) {
+      hideNext = false;
+      // After -e or --env: NAME=value keeps the name. After a secret-like flag: the whole value goes.
+      const eq = a.indexOf("=");
+      out.push(ENV_FLAGS.has(p) && eq > 0 ? `${a.slice(0, eq)}=[hidden]` : "[hidden]");
+      continue;
+    }
+    if (ENV_FLAGS.has(a) || HEADER_FLAGS.has(a)) { out.push(a); hideNext = true; continue; }
     const eq = a.indexOf("=");
-    if (a.startsWith("-") && eq > 0 && SECRETISH.test(a.slice(0, eq))) { out.push(`${a.slice(0, eq)}=[hidden]`); continue; }
+    if (eq > 0) {
+      const name = a.slice(0, eq);
+      // --env=NAME=value, NAME=value (env style), or any secret-like name: hide the value.
+      if (ENV_FLAGS.has(name)) { out.push(`${name}=[hidden]`); continue; }
+      if (SECRETISH.test(name) || /^[A-Z_][A-Z0-9_]*$/.test(name)) { out.push(`${name}=[hidden]`); continue; }
+    }
     if (a.startsWith("-") && eq < 0 && SECRETISH.test(a)) { out.push(a); hideNext = true; continue; }
-    if (/^(sk|pk|ghp|gho|ghs|xox[abp]|AKIA|eyJ)[-_A-Za-z0-9]{8,}/.test(a)) { out.push("[hidden]"); continue; }
+    if (/^[\w-]+\s*:\s*\S/.test(a) && SECRETISH.test(a.split(":")[0])) { out.push(`${a.split(":")[0]}: [hidden]`); continue; }
+    if (TOKEN_SHAPE.test(a) || /^[A-Za-z0-9_\-+/=]{32,}$/.test(a)) { out.push("[hidden]"); continue; }
     out.push(a);
   }
   return out;
+}
+
+const PKG_TW = /^taintwall(-mcp)?(@[\w.^~<>=*-]+)?$/;
+const BIN_TW = /^taintwall-mcp(@[\w.^~<>=*-]+)?$/;
+
+/** The command line with a leading `cmd /c` (or `cmd.exe /C`, `/k`) taken off, and whether there was one. */
+export function unwrapCmd(command, args) {
+  const c = basename(String(command ?? "")).toLowerCase();
+  if ((c === "cmd" || c === "cmd.exe") && args.length >= 2 && /^\/[ck]$/i.test(args[0])) {
+    return { windows: true, command: args[1], args: args.slice(2) };
+  }
+  return { windows: c === "cmd" || c === "cmd.exe", command, args };
+}
+
+/** True when the entry runs taintwall-mcp (in any npx form, bare, or through cmd /c) with "--" and a command after. */
+export function isGuarded(s) {
+  const u = unwrapCmd(s.command, Array.isArray(s.args) ? s.args.map(String) : []);
+  const cmd = basename(String(u.command ?? "")).replace(/\.(cmd|exe)$/i, "");
+  const args = u.args;
+  const dd = args.indexOf("--");
+  const hasServer = dd >= 0 && dd < args.length - 1;
+  if (BIN_TW.test(cmd)) return hasServer;
+  if (cmd !== "npx") return false;
+  const pkgs = [];
+  let bin = null;
+  const end = dd < 0 ? args.length : dd;
+  for (let i = 0; i < end; i++) {
+    const a = args[i];
+    if (a === "-y" || a === "--yes" || a === "-q" || a === "--quiet") continue;
+    if (a === "-p" || a === "--package") { pkgs.push(args[++i] ?? ""); continue; }
+    if (a.startsWith("--package=")) { pkgs.push(a.slice(10)); continue; }
+    if (a.startsWith("-")) return false;
+    bin = a;
+    break;
+  }
+  if (!bin) return false;
+  if (pkgs.length === 0) return BIN_TW.test(bin) && hasServer;
+  return bin === "taintwall-mcp" && pkgs.every((p) => PKG_TW.test(p)) && hasServer;
+}
+
+function mentionsTaintwall(s) {
+  return /taintwall/i.test([s.command, ...(Array.isArray(s.args) ? s.args : [])].map(String).join(" "));
 }
 
 function isRemote(s) {
   return typeof s.url === "string" || ["http", "sse", "ws", "streamable-http"].includes(String(s.type ?? "").toLowerCase());
 }
 
-/** True when the entry already runs taintwall-mcp with "--" and a server command after it. */
-function isGuarded(s) {
-  const cmd = basename(String(s.command ?? "")).replace(/\.(cmd|exe)$/i, "");
-  const args = Array.isArray(s.args) ? s.args.map(String) : [];
-  const dd = args.indexOf("--");
-  if (cmd === "taintwall-mcp") return dd >= 0 && dd < args.length - 1;
-  if (cmd !== "npx") return false;
-  const pkg = /^taintwall-mcp(@[\w.^~<>=-]+)?$/;
-  const lib = /^taintwall(@[\w.^~<>=-]+)?$/;
-  const head = args.slice(0, dd < 0 ? args.length : dd).filter((a) => a !== "-y" && a !== "--yes");
-  const ok = (head.length >= 1 && pkg.test(head[0])) || (head.length >= 3 && head[0] === "-p" && lib.test(head[1]) && head[2] === "taintwall-mcp");
-  return ok && dd >= 0 && dd < args.length - 1;
-}
-
-function status(s) {
+export function status(s) {
   if (s.disabled === true) return "disabled";
   if (isRemote(s)) return "remote (not covered: taintwall-mcp only runs stdio servers)";
   if (!s.command) return "unknown (no command)";
-  return isGuarded(s) ? "guarded" : "unguarded";
+  if (isGuarded(s)) return "guarded";
+  if (mentionsTaintwall(s)) return "mentions taintwall but not in a form this plugin knows (check it by hand)";
+  return "unguarded";
 }
 
 function indentOf(text) {
@@ -81,75 +125,155 @@ function indentOf(text) {
 function sources(project) {
   const user = join(homedir(), ".claude.json");
   return [
-    { scope: "project", file: join(project, ".mcp.json"), pick: (o) => o.mcpServers },
-    { scope: "local", file: user, pick: (o) => o.projects?.[project]?.mcpServers },
-    { scope: "user", file: user, pick: (o) => o.mcpServers },
+    { scope: "project", file: join(project, ".mcp.json"), pick: (o) => o?.mcpServers },
+    { scope: "local", file: user, pick: (o) => o?.projects?.[project]?.mcpServers },
+    { scope: "user", file: user, pick: (o) => o?.mcpServers },
   ];
 }
 
 function readJson(file) {
-  try { return JSON.parse(readFileSync(file, "utf8")); } catch (e) { fail(`cannot read ${file}: ${e.message}`); }
+  let text;
+  try { text = readFileSync(file, "utf8"); } catch (e) { throw new UserError(`cannot read ${file}: ${e.code ?? e.message}`); }
+  try { return { text, obj: JSON.parse(text) }; } catch {
+    throw new UserError(`${file} is not plain JSON (comments or trailing commas?). Fix it by hand first. Nothing was changed`);
+  }
 }
 
 function list(project) {
   const rows = [];
   for (const src of sources(project)) {
     if (!existsSync(src.file)) continue;
-    const servers = src.pick(readJson(src.file)) ?? {};
+    const servers = src.pick(readJson(src.file).obj) ?? {};
     for (const [name, s] of Object.entries(servers)) {
       rows.push({
         scope: src.scope,
         file: src.file,
         name,
         status: status(s),
-        ...(isRemote(s) ? { url: String(s.url ?? "").replace(/[?#].*$/, "") } : { command: s.command ?? null, args: mask(Array.isArray(s.args) ? s.args : []) }),
+        ...(isRemote(s) ? { url: cleanUrls(String(s.url ?? "")) } : { command: cleanUrls(String(s.command ?? "")), args: mask(Array.isArray(s.args) ? s.args : []) }),
         envNames: Object.keys(s.env ?? {}),
       });
     }
   }
-  process.stdout.write(`${JSON.stringify({ project, servers: rows }, null, 2)}\n`);
+  return { project, servers: rows };
 }
 
-function wrap(o, project) {
-  if (!o.name) fail("give --name <server>");
-  const src = sources(project).find((x) => x.scope === o.scope);
-  if (!src) fail("give --scope project, local or user");
-  if (o.preset !== undefined && o.preset !== "filesystem") fail("the only preset is filesystem");
-  if (!existsSync(src.file)) fail(`${src.file} does not exist`);
+function confirmCode(file, before, after) {
+  return createHash("sha256").update(JSON.stringify([file, before, after])).digest("hex").slice(0, 12);
+}
 
-  const text = readFileSync(src.file, "utf8");
-  const obj = JSON.parse(text);
-  const servers = src.pick(obj);
-  const s = servers?.[o.name];
-  if (!s) fail(`no server named ${JSON.stringify(o.name)} in ${o.scope} scope (${src.file})`);
-  if (isRemote(s)) fail(`${o.name} is a remote server. taintwall-mcp only runs stdio servers, so it cannot be put behind the proxy`);
-  if (!s.command) fail(`${o.name} has no command`);
-  if (isGuarded(s)) fail(`${o.name} already runs through taintwall-mcp`);
+/** Writes through a temp file and a rename, keeping the file's mode. */
+function atomicWrite(file, text) {
+  const tmp = join(dirname(file), `.${basename(file)}.tmp-${process.pid}-${randomBytes(4).toString("hex")}`);
+  writeFileSync(tmp, text, { mode: statSync(file).mode & 0o777 });
+  renameSync(tmp, file);
+}
+
+function privateDir(name) {
+  const d = join(tmpdir(), name);
+  mkdirSync(d, { recursive: true, mode: 0o700 });
+  chmodSync(d, 0o700);
+  return d;
+}
+
+const shq = (s) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${String(s).replace(/'/g, "'\\''")}'`);
+
+function wrap(o, project) {
+  if (!o.name) throw new UserError("give --name <server>");
+  const src = sources(project).find((x) => x.scope === o.scope);
+  if (!src) throw new UserError("give --scope project, local or user");
+  if (o.preset !== undefined && o.preset !== "filesystem") throw new UserError("the only preset is filesystem");
+  if (!existsSync(src.file)) throw new UserError(`${src.file} does not exist`);
+
+  const { text, obj } = readJson(src.file);
+  const s = src.pick(obj)?.[o.name];
+  if (!s) throw new UserError(`no server named ${JSON.stringify(o.name)} in ${o.scope} scope (${src.file})`);
+  if (s.disabled === true) throw new UserError(`${o.name} is disabled. Nothing to do`);
+  if (isRemote(s)) throw new UserError(`${o.name} is a remote server. taintwall-mcp only runs stdio servers, so it cannot be put behind the proxy`);
+  if (!s.command) throw new UserError(`${o.name} has no command`);
+  if (isGuarded(s)) throw new UserError(`${o.name} already runs through taintwall-mcp`);
+  if (mentionsTaintwall(s)) throw new UserError(`${o.name} already mentions taintwall in its command. Check it by hand (or run taintwall check) instead of wrapping it again`);
+  if (unwrapCmd(s.command, Array.isArray(s.args) ? s.args.map(String) : []).windows) {
+    throw new UserError(`${o.name} runs through Windows cmd. This plugin does not rewrite cmd entries. Edit it by hand: keep "cmd /c" and put "npx -y taintwall-mcp --" right after it`);
+  }
 
   const oldArgs = Array.isArray(s.args) ? s.args.map(String) : [];
   const newArgs = ["-y", "taintwall-mcp", ...(o.preset ? ["--preset", o.preset] : []), "--", String(s.command), ...oldArgs];
-  const before = { command: s.command, args: mask(oldArgs) };
-  const after = { command: "npx", args: mask(newArgs) };
-  const unchanged = Object.keys(s).filter((k) => k !== "command" && k !== "args");
+  const next = { ...s, command: "npx", args: newArgs };
+  const code = confirmCode(src.file, s, next);
+  const writable = src.scope === "project";
+  const report = {
+    file: src.file,
+    scope: o.scope,
+    name: o.name,
+    before: { command: cleanUrls(String(s.command)), args: mask(oldArgs) },
+    after: { command: "npx", args: mask(newArgs) },
+    keptAsIs: Object.keys(s).filter((k) => k !== "command" && k !== "args"),
+    confirm: code,
+    willWrite: writable ? src.file : "nothing: ~/.claude.json is never written. You get claude mcp commands to run yourself",
+  };
+  if (!o.apply) return { ...report, applied: false };
+  if (o.confirm !== code) throw new UserError("--apply needs --confirm with the code from the dry run of this exact change. Run wrap without --apply and show the change first. Nothing was written");
 
-  process.stdout.write(`${JSON.stringify({ file: src.file, scope: o.scope, name: o.name, before, after, keptAsIs: unchanged, applied: !!o.apply }, null, 2)}\n`);
-  if (!o.apply) return;
+  if (!writable) {
+    // Never write ~/.claude.json: Claude Code rewrites it while it runs. Hand the person the commands instead. The new
+    // entry (it may hold env values) goes to a private temp file and reaches claude on stdin, never on a command line.
+    const dir = privateDir("taintwall-plugin");
+    const f = join(dir, `${o.name.replace(/[^\w.-]/g, "_")}-${Date.now()}.json`);
+    writeFileSync(f, `${JSON.stringify(next)}\n`, { mode: 0o600 });
+    const cd = o.scope === "local" ? `cd ${shq(project)} && ` : "";
+    return {
+      ...report,
+      applied: false,
+      runYourself: [
+        "Quit other Claude Code sessions first, then run in a terminal:",
+        `${cd}claude mcp remove ${shq(o.name)} -s ${o.scope} && claude mcp add-json ${shq(o.name)} - -s ${o.scope} < ${shq(f)} && rm ${shq(f)}`,
+      ],
+      entryFile: f,
+    };
+  }
 
-  // Read again right before writing, so a change made since the first read is not lost.
-  const fresh = JSON.parse(readFileSync(src.file, "utf8"));
-  const target = src.pick(fresh)?.[o.name];
-  if (!target || JSON.stringify(target) !== JSON.stringify(s)) fail("the file changed while this ran. Nothing was written. Run it again");
+  // Read again right before writing, so a change made since the dry run is not lost.
+  const fresh = readJson(src.file);
+  const target = src.pick(fresh.obj)?.[o.name];
+  if (!target || confirmCode(src.file, target, { ...target, command: "npx", args: newArgs }) !== code) {
+    throw new UserError("the file changed since the dry run. Nothing was written. Run wrap again");
+  }
   target.command = "npx";
   target.args = newArgs;
-  const backup = `${src.file}.taintwall-backup-${Date.now()}`;
-  copyFileSync(src.file, backup);
-  chmodSync(backup, 0o600);
-  writeFileSync(src.file, `${JSON.stringify(fresh, null, indentOf(text))}${text.endsWith("\n") ? "\n" : ""}`);
-  process.stdout.write(`Written. Backup: ${backup}\n`);
+  const backup = join(privateDir("taintwall-plugin-backups"), `mcp.json-${Date.now()}`);
+  writeFileSync(backup, fresh.text, { mode: 0o600 });
+  atomicWrite(src.file, `${JSON.stringify(fresh.obj, null, indentOf(text))}${text.endsWith("\n") ? "\n" : ""}`);
+  return { ...report, applied: true, backup };
 }
 
-const o = parse(process.argv.slice(2));
-const project = resolve(o.project ?? process.cwd());
-if (o._[0] === "list") list(project);
-else if (o._[0] === "wrap") wrap(o, project);
-else fail("usage: list [--project dir] | wrap --name <server> --scope project|local|user [--project dir] [--preset filesystem] [--apply]");
+function parse(argv) {
+  const o = { _: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--apply") o.apply = true;
+    else if (["--name", "--scope", "--project", "--preset", "--confirm"].includes(a)) {
+      const v = argv[++i];
+      if (v === undefined) throw new UserError(`${a} needs a value`);
+      o[a.slice(2)] = v;
+    } else o._.push(a);
+  }
+  return o;
+}
+
+export function main(argv) {
+  const o = parse(argv);
+  const project = resolve(o.project ?? process.cwd());
+  if (o._[0] === "list") return list(project);
+  if (o._[0] === "wrap") return wrap(o, project);
+  throw new UserError("usage: list [--project dir] | wrap --name <server> --scope project|local|user [--project dir] [--preset filesystem] [--apply --confirm <code>]");
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  try {
+    process.stdout.write(`${JSON.stringify(main(process.argv.slice(2)), null, 2)}\n`);
+  } catch (e) {
+    process.stderr.write(`mcp-config: ${e instanceof UserError ? e.message : `unexpected error: ${e.message}`}\n`);
+    process.exit(2);
+  }
+}

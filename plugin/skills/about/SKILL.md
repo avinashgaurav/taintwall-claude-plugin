@@ -16,7 +16,8 @@ Claude Code  <->  taintwall-mcp  <->  MCP server
   page, a file, a ticket) through that server, write and send tools need a person's approval before they run. The
   model can still be fooled by hidden instructions. It just cannot act alone.
 - **Approval is for that exact call.** It is bound to the tool name and its arguments, works once, and is signed with a
-  local key. If one argument changes, it is a new request.
+  local key. If one argument changes, it is a new request. If the client supports MCP elicitation, the user answers in
+  a yes or no form in the client; otherwise in a terminal with `taintwall-mcp approve <id>`.
 - **Results are redacted.** Before a result goes back to the model, taintwall hides secrets (API keys, tokens, private
   keys), card numbers, Aadhaar, PAN, UPI IDs and one-time codes.
 - **Keys can stay out of the config.** `taintwall-mcp secret` holds an API key and gives it only to a server command
