@@ -54,6 +54,8 @@ export function mask(args) {
       // --anything="Authorization: Bearer x": a header-like value behind any flag.
       if (/^[\w-]+\s*:\s*\S/.test(a.slice(eq + 1)) && SECRETISH.test(a.slice(eq + 1).split(":")[0])) { out.push(`${name}=[hidden]`); continue; }
       if (SECRETISH.test(name) || /^[A-Z_][A-Z0-9_]*$/.test(name)) { out.push(`${name}=[hidden]`); continue; }
+      // Any flag whose value looks like a credential scheme ("Bearer x", "Basic x", "token x").
+      if (/^(bearer|basic|token|digest)\s+\S/i.test(a.slice(eq + 1))) { out.push(`${name}=[hidden]`); continue; }
     }
     if (a.startsWith("-") && eq < 0 && SECRETISH.test(a)) { out.push(a); hideNext = true; continue; }
     if (/^[\w-]+\s*:\s*\S/.test(a) && SECRETISH.test(a.split(":")[0])) { out.push(`${a.split(":")[0]}: [hidden]`); continue; }

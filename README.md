@@ -67,7 +67,7 @@ A fourth skill, `taintwall:about`, explains what taintwall covers and what it do
 - No hooks. Nothing is approved automatically.
 - No telemetry. The only network use is `npx` fetching taintwall when you run a command.
 - Never runs `taintwall-mcp approve` or `deny`. Those need a terminal so that a person sees the call.
-- Never prints `env` values or headers from your config.
+- Hides `env` values, headers, URL logins and secret-looking arguments when it prints your config. Hiding is pattern-based, so check the output before sharing it.
 
 ## Development
 
