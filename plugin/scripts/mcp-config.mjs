@@ -11,7 +11,7 @@
 // It never prints env values or headers, and it hides argument values that may be secrets. No network, no dependencies.
 import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -50,7 +50,9 @@ export function mask(args) {
     if (eq > 0) {
       const name = a.slice(0, eq);
       // --env=NAME=value, NAME=value (env style), or any secret-like name: hide the value.
-      if (ENV_FLAGS.has(name)) { out.push(`${name}=[hidden]`); continue; }
+      if (ENV_FLAGS.has(name) || HEADER_FLAGS.has(name)) { out.push(`${name}=[hidden]`); continue; }
+      // --anything="Authorization: Bearer x": a header-like value behind any flag.
+      if (/^[\w-]+\s*:\s*\S/.test(a.slice(eq + 1)) && SECRETISH.test(a.slice(eq + 1).split(":")[0])) { out.push(`${name}=[hidden]`); continue; }
       if (SECRETISH.test(name) || /^[A-Z_][A-Z0-9_]*$/.test(name)) { out.push(`${name}=[hidden]`); continue; }
     }
     if (a.startsWith("-") && eq < 0 && SECRETISH.test(a)) { out.push(a); hideNext = true; continue; }
@@ -169,8 +171,11 @@ function atomicWrite(file, text) {
   renameSync(tmp, file);
 }
 
-function privateDir(name) {
-  const d = join(tmpdir(), name);
+/** A folder that survives a reboot, only you can open: ~/.taintwall/plugin-backups (0700). */
+function backupDir() {
+  const top = join(homedir(), ".taintwall");
+  if (!existsSync(top)) mkdirSync(top, { mode: 0o700 });
+  const d = join(top, "plugin-backups");
   mkdirSync(d, { recursive: true, mode: 0o700 });
   chmodSync(d, 0o700);
   return d;
@@ -218,17 +223,26 @@ function wrap(o, project) {
   if (!writable) {
     // Never write ~/.claude.json: Claude Code rewrites it while it runs. Hand the person the commands instead. The new
     // entry (it may hold env values) goes to a private temp file and reaches claude on stdin, never on a command line.
-    const dir = privateDir("taintwall-plugin");
-    const f = join(dir, `${o.name.replace(/[^\w.-]/g, "_")}-${Date.now()}.json`);
+    const dir = backupDir();
+    const stamp = `${o.name.replace(/[^\w.-]/g, "_")}-${Date.now()}`;
+    const f = join(dir, `${stamp}-new.json`);
+    const orig = join(dir, `${stamp}-original.json`);
     writeFileSync(f, `${JSON.stringify(next)}\n`, { mode: 0o600 });
+    writeFileSync(orig, `${JSON.stringify(s)}\n`, { mode: 0o600 });
     const cd = o.scope === "local" ? `cd ${shq(project)} && ` : "";
+    const n = shq(o.name);
     return {
       ...report,
       applied: false,
       runYourself: [
-        "Quit other Claude Code sessions first, then run in a terminal:",
-        `${cd}claude mcp remove ${shq(o.name)} -s ${o.scope} && claude mcp add-json ${shq(o.name)} - -s ${o.scope} < ${shq(f)} && rm ${shq(f)}`,
+        "1. Quit other Claude Code sessions.",
+        `2. Check the server is there as expected: ${cd}claude mcp get ${n}`,
+        `3. Swap it: ${cd}claude mcp remove ${n} -s ${o.scope} && claude mcp add-json ${n} - -s ${o.scope} < ${shq(f)} && rm ${shq(f)}`,
+        `4. If step 3 fails after the remove, put the original back: ${cd}claude mcp add-json ${n} - -s ${o.scope} < ${shq(orig)}`,
+        `5. When it works, delete both files (they may hold env values): rm -f ${shq(f)} ${shq(orig)}`,
       ],
+      entryFile: f,
+      originalFile: orig,
       entryFile: f,
     };
   }
@@ -241,7 +255,7 @@ function wrap(o, project) {
   }
   target.command = "npx";
   target.args = newArgs;
-  const backup = join(privateDir("taintwall-plugin-backups"), `mcp.json-${Date.now()}`);
+  const backup = join(backupDir(), `mcp.json-${Date.now()}`);
   writeFileSync(backup, fresh.text, { mode: 0o600 });
   atomicWrite(src.file, `${JSON.stringify(fresh.obj, null, indentOf(text))}${text.endsWith("\n") ? "\n" : ""}`);
   return { ...report, applied: true, backup };

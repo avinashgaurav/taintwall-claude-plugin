@@ -13,8 +13,9 @@ const leaks = (out, ...secrets) => secrets.filter((s) => JSON.stringify(out).inc
 
 test("mask hides env-style and flag secrets", () => {
   const out = mask(["-e", "GITHUB_PERSONAL_ACCESS_TOKEN=ghp_abcdef123456", "--env", "FOO=bar1", "--env=X=y2",
-    "API_KEY=k3", "--api-key", "k4", "--token=k5", "-H", "Authorization: Bearer k6", "x-api-key: k7", "--password", "hunter2"]);
-  assert.deepEqual(leaks(out, "ghp_abcdef123456", "bar1", "y2", "k3", "k4", "k5", "k6", "k7", "hunter2"), []);
+    "API_KEY=k3", "--api-key", "k4", "--token=k5", "-H", "Authorization: Bearer k6", "x-api-key: k7", "--password", "hunter2",
+    "--header=Authorization: Bearer k8", "--headers=X-Api-Key: k9", "--extra=Cookie: k10"]);
+  assert.deepEqual(leaks(out, "ghp_abcdef123456", "bar1", "y2", "k3", "k4", "k5", "k6", "k7", "hunter2", "k8", "k9", "k10"), []);
   assert.ok(out.includes("GITHUB_PERSONAL_ACCESS_TOKEN=[hidden]"));
 });
 
@@ -83,7 +84,7 @@ test("wrap writes .mcp.json after the confirm code, keeps env, backs up outside 
   const written = JSON.parse(readFileSync(join(t.proj, ".mcp.json"), "utf8")).mcpServers.fs;
   assert.deepEqual(written.args.slice(0, 5), ["-y", "taintwall-mcp", "--preset", "filesystem", "--"]);
   assert.equal(written.env.X_TOKEN, "supersecretvalue");
-  assert.ok(!done.json.backup.startsWith(t.proj) && existsSync(done.json.backup));
+  assert.ok(done.json.backup.startsWith(join(t.home, ".taintwall", "plugin-backups")) && existsSync(done.json.backup));
   assert.equal(t.run("wrap", "--name", "fs", "--scope", "project").code, 2, "no double wrap");
 });
 
@@ -95,7 +96,10 @@ test("wrap never writes ~/.claude.json; prints claude mcp commands instead", () 
   const done = t.run("wrap", "--name", "gh", "--scope", "user", "--apply", "--confirm", dry.json.confirm);
   assert.equal(done.code, 0, done.err);
   assert.equal(readFileSync(join(t.home, ".claude.json"), "utf8"), before);
-  assert.match(done.json.runYourself[1], /claude mcp remove gh -s user && claude mcp add-json gh - -s user < /);
+  assert.match(done.json.runYourself[2], /claude mcp remove gh -s user && claude mcp add-json gh - -s user < \S+ && rm /);
+  assert.match(done.json.runYourself[3], /claude mcp add-json gh - -s user < \S+-original\.json/);
+  assert.equal(JSON.parse(readFileSync(done.json.originalFile, "utf8")).args[1], "srv");
+  assert.ok(done.json.entryFile.startsWith(join(t.home, ".taintwall", "plugin-backups")));
   assert.ok(!done.out.includes("ghp_secretsecret1"));
   assert.equal(JSON.parse(readFileSync(done.json.entryFile, "utf8")).args[1], "taintwall-mcp");
 });

@@ -35,9 +35,15 @@ Needs Node 20 or later (for `npx`).
 
 | Command | What it does | Changes anything? |
 |---|---|---|
-| `/taintwall:guard [server]` | Lists the MCP servers in `.mcp.json` and `~/.claude.json` with their status (guarded, unguarded, remote). For one stdio server, shows a diff that rewrites it to `npx -y taintwall-mcp [--preset filesystem] -- <original command>`, with a confirm code. | Project `.mcp.json`: only after you say yes to that code, with a backup in a private temp folder. `~/.claude.json`: never written; you get `claude mcp` commands to run yourself. |
+| `/taintwall:guard [server]` | Lists the MCP servers in `.mcp.json` and `~/.claude.json` with their status (guarded, unguarded, remote). For one stdio server, shows a diff that rewrites it to `npx -y taintwall-mcp [--preset filesystem] -- <original command>`, with a confirm code. | Project `.mcp.json`: only after you say yes, with a backup in `~/.taintwall/plugin-backups`. `~/.claude.json`: never written; you get `claude mcp` commands to run yourself, plus a copy of the original entry and the command to restore it. |
 | `/taintwall:approvals [id]` | Runs `taintwall-mcp pending` or `show <id>` (npx may download taintwall) and gives you the `approve` / `deny` command to run in your own terminal. | No. Claude never approves for you. |
 | `/taintwall:check [path] [--user-configs]` | Runs `npx -y -p taintwall taintwall check` and summarizes the gaps. | No. It only reports. |
+
+About the confirm code: it proves the change written is the exact diff you saw and that the file did not change in
+between. Your yes itself is Claude Code's permission prompt for the apply command. Read the diff before you approve that
+prompt, and do not add the apply command to Claude Code's allowed commands.
+
+The files in `~/.taintwall/plugin-backups` may hold env values from your config. Delete them once the change works.
 
 A fourth skill, `taintwall:about`, explains what taintwall covers and what it does not. Claude loads it when you ask.
 `approvals` can also load on its own when a tool result says a call needs approval.

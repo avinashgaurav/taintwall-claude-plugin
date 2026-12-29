@@ -74,14 +74,28 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/mcp-config.mjs" wrap --name <server> --scope
 
 The script refuses a missing or different code, and refuses if the file changed since the dry run.
 
-**Project scope:** it writes `.mcp.json` (through a temp file and a rename) and saves a backup in a private temp folder.
-Tell the user the backup path, that copying it back undoes the change, and to restart Claude Code or reconnect the
-server in `/mcp`. Run `list` again and confirm the server shows `guarded`.
+Be honest about what the code does: it proves the change applied is the exact diff the user saw, and that the file did
+not change in between. It does not prove the user said yes. That part is Claude Code's own permission prompt for this
+apply command. Tell the user to approve that prompt only after reading the diff, and never to add the `--apply` command
+to Claude Code's allowed commands.
 
-**Local or user scope:** nothing is written to `~/.claude.json`. The script saves the new entry to a private temp file
-(mode 600; it may hold env values) and prints `runYourself`: a `claude mcp remove` and `claude mcp add-json ... -`
-command line that reads that file on stdin. Give the user those lines to run in their own terminal, after they quit other
-Claude Code sessions. Do not run them yourself. After they say it is done, run `list` to confirm.
+**Project scope:** it writes `.mcp.json` (through a temp file and a rename) and saves a backup in
+`~/.taintwall/plugin-backups` (folder 700, file 600). Tell the user the backup path, that copying it back undoes the
+change, and to restart Claude Code or reconnect the server in `/mcp`. Run `list` again and confirm the server shows
+`guarded`.
+
+**Local or user scope:** nothing is written to `~/.claude.json`. The script saves two files in
+`~/.taintwall/plugin-backups` (mode 600; both may hold env values): the new entry and a copy of the original entry. It
+prints `runYourself`, five steps for the user to run in their own terminal:
+
+1. quit other Claude Code sessions;
+2. `claude mcp get <name>` to check the server is there as expected;
+3. `claude mcp remove ... && claude mcp add-json <name> - ... < <new file> && rm <new file>` (the entry goes in on stdin,
+   never on a command line);
+4. if step 3 fails after the remove, the exact `claude mcp add-json` line that puts the original back;
+5. `rm -f` of both files once it works.
+
+Give the user those lines as printed. Do not run them yourself. After they say it is done, run `list` to confirm.
 
 Then tell the user:
 
@@ -98,6 +112,7 @@ yourself.
 ## Rules
 
 - One server per change, and `--apply` only with the confirm code the user said yes to.
+- Never add the `--apply` command to Claude Code's allowed commands, or suggest it.
 - Never write `~/.claude.json`, by script or by hand.
 - Never edit a remote server, a disabled server, a `cmd /c` entry, or one that is already guarded.
 - Never print or copy env values, headers or hidden arguments.
