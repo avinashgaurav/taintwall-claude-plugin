@@ -1,0 +1,16 @@
+{
+  "name": "taintwall",
+  "description": "Claude Code plugin for taintwall: put your MCP servers behind the taintwall-mcp proxy and answer its approvals.",
+  "owner": {
+    "name": "Avinash Gaurav",
+    "url": "https://github.com/avinashgaurav"
+  },
+  "plugins": [
+    {
+      "name": "taintwall",
+      "source": "./plugin",
+      "description": "Put stdio MCP servers behind taintwall-mcp, see and answer pending approvals, and run taintwall check for unguarded tools. Every config change is shown first and made only after you say yes.",
+      "category": "security"
+    }
+  ]
+}

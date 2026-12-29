@@ -1,0 +1,44 @@
+---
+description: Run taintwall check to find MCP servers and agent tools that do not go through taintwall, and summarize the gaps. Use when the user asks which tools or MCP servers are unguarded.
+argument-hint: "[path] [--user-configs] [--all-projects] [--lenient]"
+disable-model-invocation: true
+---
+
+# taintwall check
+
+`taintwall check` reads a folder and lists tools that seem to skip taintwall: MCP servers in client configs that do not
+run `taintwall-mcp`, remote MCP servers, and tool definitions in JS or TS files with no taintwall adapter. It only
+reports. It changes nothing.
+
+Arguments from the user: $ARGUMENTS
+
+## Run it
+
+Tell the user it runs `npx`, which downloads the `taintwall` package the first time. Then run:
+
+```bash
+npx -y -p taintwall taintwall check --json $ARGUMENTS
+```
+
+Options the user can pass: a path (default: the current folder), `--user-configs` (also read their own configs:
+Claude Desktop, `~/.claude.json`, Cursor, Gemini, Codex, VS Code), `--all-projects` (with `--user-configs`, every
+project in `~/.claude.json`), `--lenient` (trust adapter calls in other files). Do not add options the user did not ask
+for.
+
+## Summarize
+
+Exit codes: 0 no gaps found, 1 gaps found, 2 usage error, 3 scan incomplete. Exit 3 wins over 1: say the scan was
+incomplete and list the reasons from `incomplete`. Never call an incomplete scan clean.
+
+Give a short summary:
+
+- the number of gaps, then one line per gap: file and line, kind, name, and its `fix`;
+- remote MCP servers: say the proxy cannot cover them (stdio only). The user can accept one with a reason in
+  `taintwall-check.json` (see https://github.com/avinashgaurav/taintwall/blob/main/docs/check.md#accepting-an-mcp-server);
+- stdio servers in Claude Code's config: offer `/taintwall:guard` to wrap them;
+- what was covered, accepted and ignored, as counts.
+
+Always add: this is a heuristic. "No gaps found" does not prove every tool is guarded. It can miss tools and it can
+flag guarded ones.
+
+The JSON has `root`, the absolute path checked. Do not paste the raw JSON anywhere public.
