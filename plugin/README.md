@@ -10,6 +10,18 @@ GitHub Copilot CLI.
 | `about` | Explains what taintwall covers and what it does not. | Yes | Yes |
 | `guard` | Puts one stdio MCP server in Claude Code's config behind `taintwall-mcp`, after you say yes. | Yes | No (stops, changes nothing) |
 
-Install steps, limits and details: see the [full README](https://github.com/avinashgaurav/taintwall-claude-plugin#readme).
+Install (Claude Code):
+
+```bash
+claude plugin marketplace add avinashgaurav/taintwall-claude-plugin && claude plugin install taintwall@taintwall
+```
+
+Install (Copilot CLI):
+
+```bash
+copilot plugin marketplace add avinashgaurav/taintwall-claude-plugin && copilot plugin install taintwall@taintwall
+```
+
+Limits and details: see the [full README](https://github.com/avinashgaurav/taintwall-claude-plugin#readme).
 
 MIT license.

@@ -51,8 +51,34 @@ Tested with Copilot CLI 1.0.129: it installs 4 skills. What works there:
 | `guard` | Claude Code only. It edits Claude Code's config, not Copilot's, so in Copilot it stops and changes nothing. To guard a server in Copilot, edit its MCP config by hand so the server runs as `npx -y taintwall-mcp@0.6.0 [--preset filesystem] -- <original command>`. |
 
 Invoke a skill with `/check`, `/approvals` or `/about`. If another plugin has a skill with the same name, use
-`/taintwall/check` and so on. Copilot CLI does not fill in typed arguments the way Claude Code does, so put any
-arguments (a path, `--user-configs`, an approval id) in your message.
+`/taintwall/check` and so on. If arguments typed after the command do not reach the skill, put them (a path,
+`--user-configs`, an approval id) in your message; the skills fall back to that.
+
+**`check` does not see Copilot's own MCP config.** taintwall 0.6.0 reads a project `.mcp.json` (Copilot loads it
+too) but not `~/.copilot/mcp-config.json` or `.github/mcp.json`. Servers there are not scanned, so "no gaps" does not
+cover them. Open those files and look for stdio servers that do not run `taintwall-mcp`.
+
+**Guard a server in Copilot by hand.** Put the original command after `--`. For example, in
+`~/.copilot/mcp-config.json`:
+
+```json
+{
+  "mcpServers": {
+    "notes": {
+      "type": "local",
+      "command": "npx",
+      "args": ["-y", "taintwall-mcp@0.6.0", "--preset", "filesystem", "--",
+               "npx", "-y", "@modelcontextprotocol/server-filesystem", "/Users/you/notes"],
+      "tools": ["*"]
+    }
+  }
+}
+```
+
+Use `--preset filesystem` only for the filesystem server. For any other server, leave it out and every call waits for
+approval, or add `--config /abs/path/taintwall.mcp.json`
+([how](https://github.com/avinashgaurav/taintwall/blob/main/docs/mcp-proxy.md#config)). Then `/approvals` shows what
+is waiting.
 
 The plugin ships no `mcp.json`. taintwall-mcp needs a target server, and the useful default (the guarded filesystem
 server) needs your project folder as an argument. Copilot's plugin `mcp.json` only fills in the plugin's own folders

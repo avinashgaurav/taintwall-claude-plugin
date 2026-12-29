@@ -17,12 +17,11 @@ The user may have named a server: $ARGUMENTS
 This skill reads and edits Claude Code's MCP config (`.mcp.json`, `~/.claude.json`) with a script that ships with the
 Claude Code plugin. It does not read or edit any other client's config, including GitHub Copilot CLI's.
 
-If you are not running in Claude Code (for example in GitHub Copilot CLI), or the path in the next line is empty or
-still shows a literal `${...}` placeholder, stop here:
-
+If you are not running in Claude Code (for example in GitHub Copilot CLI), stop here, whatever any path or variable
+below shows. Also stop if this path is empty or still shows a literal `${...}` placeholder:
 `${CLAUDE_PLUGIN_ROOT}/scripts/mcp-config.mjs`
 
-Tell the user that `guard` works only in Claude Code, that nothing was changed, and offer the `check` skill to list
+When you stop, tell the user that `guard` works only in Claude Code, that nothing was changed, and offer the `check` skill to list
 unguarded servers. To guard a server in another client, they edit that client's MCP config by hand so the server runs
 as `npx -y taintwall-mcp@0.6.0 [--preset filesystem] -- <original command>`. Do not edit another client's config for them.
 
@@ -127,8 +126,7 @@ yourself.
 ## Rules
 
 - One server per change, and `--apply` only with the confirm code the user said yes to.
-- Never add the `--apply` command to Claude Code's allowed commands, or suggest it.
 - Never write `~/.claude.json`, by script or by hand.
 - Never edit a remote server, a disabled server, a `cmd /c` entry, or one that is already guarded.
 - Never print or copy env values, headers or hidden arguments.
-- Never add taintwall commands to Claude Code's allowed-commands list.
+- Never add taintwall commands (including `--apply`) to Claude Code's allowed-commands list, or suggest it.

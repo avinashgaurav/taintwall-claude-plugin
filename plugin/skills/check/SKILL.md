@@ -13,22 +13,34 @@ reports. It changes nothing.
 
 Arguments from the user: $ARGUMENTS
 
-If that line still shows a placeholder that starts with a dollar sign instead of real text (some clients, such as
-GitHub Copilot CLI, do not fill it in), take the arguments from the user's message instead, and never pass the
-placeholder on to a command.
+If that line still shows a placeholder that starts with a dollar sign instead of real text (a client may not fill it
+in), take the arguments from the user's message instead, and never pass the placeholder on to a command.
 
 ## Run it
 
 Tell the user it runs `npx`, which downloads the `taintwall` package the first time. Then run:
 
 ```bash
-npx -y -p taintwall@0.6.0 taintwall check --json $ARGUMENTS
+npx -y -p taintwall@0.6.0 taintwall check --json [options]
 ```
 
-Options the user can pass: a path (default: the current folder), `--user-configs` (also read their own configs:
-Claude Desktop, `~/.claude.json`, Cursor, Gemini, Codex, VS Code), `--all-projects` (with `--user-configs`, every
-project in `~/.claude.json`), `--lenient` (trust adapter calls in other files). Do not add options the user did not ask
+Build `[options]` yourself from what the user asked for. Never paste the user's text into the shell. Only these are
+allowed, each in single quotes:
+
+- one folder path (default: the current folder), for example `'./services/api'`. It must be a plain path: no `;`,
+  `|`, `&`, `$`, backticks, quotes, newlines or a leading `-`;
+- `'--user-configs'`: also read the user's own configs (Claude Desktop, `~/.claude.json`, `~/.claude/settings.json`,
+  Cursor, Gemini, Codex, VS Code);
+- `'--all-projects'`: with `--user-configs`, every project in `~/.claude.json`;
+- `'--lenient'`: trust adapter calls in other files.
+
+If the user asks for anything else, do not run it: say which options exist. Do not add options the user did not ask
 for.
+
+**What it does not read.** taintwall 0.6.0 does not read GitHub Copilot CLI's own MCP config: `~/.copilot/mcp-config.json`
+(user level) and `.github/mcp.json` (project level). It does read a project `.mcp.json`, which Copilot CLI also loads.
+If the user runs Copilot CLI, say plainly that servers in those two files were not checked, and that they should open
+them and look for stdio servers whose command does not run `taintwall-mcp`.
 
 ## Summarize
 
@@ -44,6 +56,8 @@ Give a short summary:
   `guard` is not available: say the user can wrap a server by hand so it runs as
   `npx -y taintwall-mcp@0.6.0 [--preset filesystem] -- <original command>`;
 - what was covered, accepted and ignored, as counts.
+
+Never say "no gaps" in a way that suggests Copilot CLI's own config was covered.
 
 Always add: this is a heuristic. "No gaps found" does not prove every tool is guarded. It can miss tools and it can
 flag guarded ones.
