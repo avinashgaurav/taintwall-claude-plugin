@@ -82,7 +82,7 @@ test("wrap writes .mcp.json after the confirm code, keeps env, backs up outside 
   const done = t.run("wrap", "--name", "fs", "--scope", "project", "--preset", "filesystem", "--apply", "--confirm", dry.json.confirm);
   assert.equal(done.code, 0, done.err);
   const written = JSON.parse(readFileSync(join(t.proj, ".mcp.json"), "utf8")).mcpServers.fs;
-  assert.deepEqual(written.args.slice(0, 5), ["-y", "taintwall-mcp", "--preset", "filesystem", "--"]);
+  assert.deepEqual(written.args.slice(0, 5), ["-y", "taintwall-mcp@0.6.0", "--preset", "filesystem", "--"]);
   assert.equal(written.env.X_TOKEN, "supersecretvalue");
   assert.ok(done.json.backup.startsWith(join(t.home, ".taintwall", "plugin-backups")) && existsSync(done.json.backup));
   assert.equal(t.run("wrap", "--name", "fs", "--scope", "project").code, 2, "no double wrap");
@@ -101,7 +101,7 @@ test("wrap never writes ~/.claude.json; prints claude mcp commands instead", () 
   assert.equal(JSON.parse(readFileSync(done.json.originalFile, "utf8")).args[1], "srv");
   assert.ok(done.json.entryFile.startsWith(join(t.home, ".taintwall", "plugin-backups")));
   assert.ok(!done.out.includes("ghp_secretsecret1"));
-  assert.equal(JSON.parse(readFileSync(done.json.entryFile, "utf8")).args[1], "taintwall-mcp");
+  assert.equal(JSON.parse(readFileSync(done.json.entryFile, "utf8")).args[1], "taintwall-mcp@0.6.0");
 });
 
 test("wrap refuses cmd /c, remote and malformed JSON cleanly", () => {

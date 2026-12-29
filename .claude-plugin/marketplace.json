@@ -1,6 +1,6 @@
 {
   "name": "taintwall",
-  "description": "Claude Code plugin for taintwall: put your MCP servers behind the taintwall-mcp proxy and answer its approvals.",
+  "description": "Claude Code and Copilot CLI plugin for taintwall: put your MCP servers behind the taintwall-mcp proxy and answer its approvals.",
   "owner": {
     "name": "Avinash Gaurav",
     "url": "https://github.com/avinashgaurav"
