@@ -53,7 +53,8 @@ Give a short summary:
 - the number of gaps, then one line per gap: file and line, kind, name, and its `fix`;
 - remote MCP servers: taintwall-mcp 0.7.0 can guard one with `--remote <url>` (the gap's `fix` shows the form; keys only
   as `--header "Authorization: Bearer @secret:<name>"`, saved by the user with `taintwall-mcp secret set` and
-  `secret allow <name> --remote <url>`). A server that needs an interactive OAuth sign-in cannot be covered yet; the
+  `secret allow <name> --remote <url>`). Legacy `sse` or `ws` servers and servers that need an interactive OAuth
+  sign-in cannot be covered yet; the
   user can accept it with a reason in `taintwall-check.json` (see https://github.com/avinashgaurav/taintwall/blob/main/docs/check.md#accepting-an-mcp-server).
   In Claude Code, `/taintwall:guard` explains the `--remote` form but does not rewrite remote entries;
 - stdio servers in Claude Code's config: in Claude Code, offer `/taintwall:guard` to wrap them. In other clients,

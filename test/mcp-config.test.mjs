@@ -49,6 +49,25 @@ test("isGuarded knows every proxy form", () => {
   assert.ok(g("npx", ["-y", "taintwall-mcp@0.7.0", "--remote", "https://h/mcp", "--header", "Authorization: Bearer @secret:x"]), "remote form");
   assert.ok(g("npx", ["-y", "taintwall-mcp@9.9.9", "--preset", "github", "--", "x"]), "any version");
   assert.ok(!g("npx", ["-y", "taintwall-mcp", "--remote"]), "--remote with no url");
+  assert.ok(g("taintwall-mcp", ["--config", "/c.json", "--remote=https://h/mcp", "--remote-timeout", "300", "--remote-private"]));
+  assert.ok(g("npx", ["-y", "taintwall-mcp", "--remote", "http://localhost:8080/mcp"]));
+  assert.ok(g("npx", ["-y", "taintwall-mcp", "--remote", "http://127.0.0.1/mcp"]));
+  assert.ok(g("npx", ["-y", "taintwall-mcp", "--remote", "http://[::1]:3000/mcp"]));
+  for (const spoof of [
+    ["--remote", "http://evil.com/x"],
+    ["--remote", "--quiet"],
+    ["--config", "--remote", "https://x"],
+    ["--header", "--remote=x"],
+    ["--header", "--remote=https://x"],
+    ["--remote"],
+    ["--remote", "https://u:p@h/mcp"],
+    ["--config", "--", "x"],
+    ["secret", "allow", "x", "--", "srv"],
+    ["--remote", "https://h/mcp", "--", "x"],
+  ]) {
+    assert.ok(!g("npx", ["-y", "taintwall-mcp@0.7.0", ...spoof]), JSON.stringify(spoof));
+    assert.ok(!g("taintwall-mcp", spoof), `bare ${JSON.stringify(spoof)}`);
+  }
 });
 
 test("suggestPreset matches the server package", () => {
@@ -62,6 +81,14 @@ test("suggestPreset matches the server package", () => {
   assert.equal(p("npx", ["-y", "@modelcontextprotocol/server-postgres", "postgresql://u@h/db"]), "postgres");
   assert.equal(p("npx", ["-y", "evil-server-github"]), null);
   assert.equal(p("node", ["server.js"]), null);
+  assert.equal(p("docker", ["run", "evil/img", "@modelcontextprotocol/server-postgres"]), null);
+  assert.equal(p("docker", ["run", "-e", "ghcr.io/github/github-mcp-server", "evil/img"]), null);
+  assert.equal(p("node", ["my.js", "/x/github-mcp-server"]), null);
+  assert.equal(p("npx", ["-y", "evil-pkg", "@modelcontextprotocol/server-filesystem"]), null);
+  assert.equal(p("npm", ["exec", "-y", "--", "@modelcontextprotocol/server-slack"]), "slack");
+  assert.equal(p("pnpm", ["dlx", "@modelcontextprotocol/server-postgres"]), "postgres");
+  assert.equal(p("github-mcp-server", ["stdio"]), "github");
+  assert.equal(p("cmd", ["/c", "npx", "-y", "@modelcontextprotocol/server-filesystem", "C:\\x"]), "filesystem");
 });
 
 test("remoteSetup gives the --remote form with a placeholder secret and no login or query", () => {
@@ -69,7 +96,18 @@ test("remoteSetup gives the --remote form with a placeholder secret and no login
   assert.deepEqual(r.entry.args, ["-y", "taintwall-mcp@0.7.0", "--remote", "https://mcp.example.com/mcp", "--header", "Authorization: Bearer @secret:<name>"]);
   assert.equal(r.secretCommands[1], "npx -y taintwall-mcp@0.7.0 secret allow <name> --remote https://mcp.example.com/mcp");
   assert.deepEqual(leaks(r, "u:p", "abc"), []);
-  assert.match(status({ type: "http", url: "https://h/mcp" }), /remote \(not guarded/);
+  assert.match(status({ type: "http", url: "https://h/mcp" }), /can guard it with --remote/);
+  assert.equal(r.supported, true);
+  assert.ok(r.notes.some((n) => /query string/.test(n)), "query note");
+  assert.ok(!remoteSetup({ type: "http", url: "https://h/mcp" }).notes.some((n) => /query string/.test(n)));
+  for (const type of ["streamable-http", "streamableHttp", "http"]) assert.equal(remoteSetup({ type, url: "https://h/mcp" }).supported, true, type);
+  for (const type of ["sse", "ws", "websocket"]) {
+    const x = remoteSetup({ type, url: "https://h/mcp" });
+    assert.equal(x.supported, false, type); assert.match(x.reason, /not supported/); assert.equal(x.entry, undefined);
+    assert.match(status({ type, url: "https://h/mcp" }), /cannot guard it/);
+  }
+  assert.match(status({ type: "websocket", command: "x" }), /^remote/);
+  assert.equal(remoteSetup({ url: "wss://h/mcp" }).supported, false);
 });
 
 function setup(mcp, claude) {
@@ -158,6 +196,8 @@ test("wrap refuses cmd /c, remote and malformed JSON cleanly", () => {
   assert.match(r.err, /--remote https:\/\/h\/mcp/);
   assert.match(r.err, /@secret:<name>/);
   assert.match(r.err, /secret allow <name> --remote/);
+  const sse = setup({ mcpServers: { s: { type: "sse", url: "https://h/sse" } } }).run("wrap", "--name", "s", "--scope", "project");
+  assert.equal(sse.code, 2); assert.match(sse.err, /HTTP\+SSE servers are not supported/); assert.doesNotMatch(sse.err, /@secret/);
   assert.ok(!r.err.includes("u:p"));
   assert.equal(readFileSync(join(t.proj, ".mcp.json"), "utf8"), before);
   const l = t.run("list");

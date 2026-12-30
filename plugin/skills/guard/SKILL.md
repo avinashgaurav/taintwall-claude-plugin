@@ -142,10 +142,16 @@ yourself.
 
 The script never rewrites a remote entry, and `wrap` refuses one. taintwall-mcp 0.7.0 can still guard a server that
 speaks MCP's Streamable HTTP: the client starts taintwall-mcp as a local stdio server, and the proxy talks HTTPS to the
-remote one. `list` gives `remoteSetup` for each remote server. Show it to the user:
+remote one. `list` gives `remoteSetup` for each remote server.
+
+If `remoteSetup.supported` is false (legacy `sse` and `ws`/`websocket` servers, or an entry with no transport type),
+tell the user its `reason`: taintwall-mcp 0.7.0 cannot guard that server. Offer nothing else.
+
+If it is true (`http` or `streamable-http`), show the user:
 
 - the stdio entry that replaces the remote one: `npx -y taintwall-mcp@0.7.0 --remote <url> --header "Authorization: Bearer @secret:<name>"`.
-  `<name>` is a placeholder: the user picks a secret name. Leave out `--header` if the server needs no key;
+  `<name>` is a placeholder: the user picks a secret name. Leave out `--header` if the server needs no key. The address
+  drops the original query string; if the server needs it, the user adds it back, and it must not hold a key;
 - the two commands the user runs in their own terminal to save the key and allow it for that server's origin:
   `npx -y taintwall-mcp@0.7.0 secret set <name>` and `npx -y taintwall-mcp@0.7.0 secret allow <name> --remote <url>`.
   The user types the key there. Never ask for it, and never put a raw key in a header or the config;

@@ -108,7 +108,8 @@ A fourth skill, `taintwall:about`, explains what taintwall covers and what it do
 - **Remote servers: by hand.** taintwall-mcp 0.7.0 guards a remote server with
   `--remote <https url>`, with any key only as `--header "Authorization: Bearer @secret:<name>"` (you save it with
   `taintwall-mcp secret set` and `secret allow <name> --remote <url>`). `guard` shows that form but never rewrites a
-  remote entry. Servers that need an interactive OAuth sign-in can't be guarded yet
+  remote entry. Only Streamable HTTP (`http`) servers work: legacy `sse` and `ws` servers, and servers that need an
+  interactive OAuth sign-in, can't be guarded yet
   ([details](https://github.com/avinashgaurav/taintwall/blob/main/docs/mcp-proxy.md#remote-servers)).
 - **Only calls that go through the proxy.** Claude Code's own tools (Bash, Edit, WebFetch) and servers you have not
   wrapped get no taintwall-mcp check. taintwall's separate Claude Code hook, `taintwall hook claude-code`, covers

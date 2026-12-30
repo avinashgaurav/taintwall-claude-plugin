@@ -72,21 +72,70 @@ export const TW_MCP = "taintwall-mcp@0.7.0";
 /** Built-in presets of taintwall-mcp 0.7.0. */
 export const PRESETS = ["filesystem", "github", "slack", "postgres"];
 
-// Server package (or docker image / binary) -> preset. Versions and image tags are ignored.
-const PRESET_MATCH = [
-  [/^@modelcontextprotocol\/server-filesystem(@.*)?$/, "filesystem"],
-  [/^@modelcontextprotocol\/server-github(@.*)?$/, "github"],
-  [/(^|\/)github-mcp-server([:@].*)?$/, "github"],
-  [/^@modelcontextprotocol\/server-slack(@.*)?$/, "slack"],
-  [/^@zencoderai\/slack-mcp-server(@.*)?$/, "slack"],
-  [/^@modelcontextprotocol\/server-postgres(@.*)?$/, "postgres"],
+// Server npm package -> preset. Versions are ignored.
+const NPM_PRESETS = [
+  [/^@modelcontextprotocol\/server-filesystem(@[^/]*)?$/, "filesystem"],
+  [/^@modelcontextprotocol\/server-github(@[^/]*)?$/, "github"],
+  [/^@modelcontextprotocol\/server-slack(@[^/]*)?$/, "slack"],
+  [/^@zencoderai\/slack-mcp-server(@[^/]*)?$/, "slack"],
+  [/^@modelcontextprotocol\/server-postgres(@[^/]*)?$/, "postgres"],
 ];
+// Docker image (tag or digest ignored), or a binary of that name -> preset.
+const IMAGE_PRESETS = [[/^(ghcr\.io\/)?github\/github-mcp-server(:[\w.-]+)?(@sha256:[a-f0-9]+)?$/, "github"]];
+const BINARY_PRESETS = [[/^github-mcp-server$/, "github"]];
 
-/** The preset that fits a stdio server entry, from the package it runs, or null. */
-export function suggestPreset(s) {
-  for (const a of [s.command, ...(Array.isArray(s.args) ? s.args : [])].map((x) => String(x ?? ""))) {
-    for (const [re, preset] of PRESET_MATCH) if (re.test(a)) return preset;
+const NPX_BOOL = new Set(["-y", "--yes", "-q", "--quiet", "--no-install", "--prefer-offline", "--prefer-online", "--silent"]);
+const DOCKER_VALUE = new Set(["-e", "--env", "--env-file", "-v", "--volume", "--mount", "--name", "--network", "--net",
+  "-p", "--publish", "-w", "--workdir", "-u", "--user", "--entrypoint", "--platform", "-l", "--label", "--label-file",
+  "--add-host", "--pull", "--cpus", "-m", "--memory", "--memory-swap", "--hostname", "-h", "--dns", "--cap-add",
+  "--cap-drop", "--device", "--gpus", "--restart", "--runtime", "--security-opt", "--tmpfs", "--ulimit", "--log-driver",
+  "--log-opt", "--cidfile", "--ipc", "--pid", "--userns", "--uts", "--stop-signal", "--stop-timeout", "--shm-size",
+  "--expose", "--link", "--group-add", "--cgroupns", "--cgroup-parent", "--isolation", "--ip", "--ip6", "-a", "--attach",
+  "-c", "--cpu-shares", "--cpuset-cpus"]);
+
+const match = (table, v) => table.find(([re]) => re.test(v))?.[1] ?? null;
+
+/** The package an npx-style runner starts (plus any -p packages), or null when the line is not one it can read. */
+function runnerPackages(args) {
+  const pkgs = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (NPX_BOOL.has(a)) continue;
+    if (a === "-p" || a === "--package") { pkgs.push(args[++i] ?? ""); continue; }
+    if (a.startsWith("--package=")) { pkgs.push(a.slice(10)); continue; }
+    if (a === "--") { if (args[i + 1] !== undefined) pkgs.push(args[i + 1]); return pkgs; }
+    if (a.startsWith("-")) return null;
+    pkgs.push(a);
+    return pkgs;
   }
+  return pkgs;
+}
+
+/** The image `docker run` (or podman) starts, or null. */
+function dockerImage(args) {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--") return args[i + 1] ?? null;
+    if (a.startsWith("-")) { if (!a.includes("=") && DOCKER_VALUE.has(a)) i++; continue; }
+    return a;
+  }
+  return null;
+}
+
+/** The preset that fits a stdio server entry, from the package or image it actually runs, or null. */
+export function suggestPreset(s) {
+  const u = unwrapCmd(s.command, Array.isArray(s.args) ? s.args.map(String) : []);
+  const cmd = basename(String(u.command ?? "")).replace(/\.(cmd|exe)$/i, "").toLowerCase();
+  const args = u.args;
+  let pkgs = null;
+  if (cmd === "npx" || cmd === "bunx") pkgs = runnerPackages(args);
+  else if (cmd === "npm" && (args[0] === "exec" || args[0] === "x")) pkgs = runnerPackages(args.slice(1));
+  else if ((cmd === "pnpm" || cmd === "yarn") && args[0] === "dlx") pkgs = runnerPackages(args.slice(1));
+  else if ((cmd === "docker" || cmd === "podman") && args[0] === "run") {
+    const image = dockerImage(args.slice(1));
+    return image ? match(IMAGE_PRESETS, image) : null;
+  } else return match(BINARY_PRESETS, cmd);
+  for (const p of pkgs ?? []) { const m = match(NPM_PRESETS, p); if (m) return m; }
   return null;
 }
 
@@ -102,21 +151,59 @@ export function unwrapCmd(command, args) {
   return { windows: c === "cmd" || c === "cmd.exe", command, args };
 }
 
-/** True when the entry runs taintwall-mcp (in any npx form, bare, or through cmd /c) with "--" and a command after. */
+// taintwall-mcp's own options (src/mcp/bin.ts parseArgs): these take a value, which may start with "-".
+const TW_VALUE = ["--config", "--preset", "--dir", "--approver", "--secret-dir", "--secret-store", "--env-secret",
+  "--remote", "--header", "--remote-timeout", "--remote-allow"];
+const TW_BOOL = new Set(["--remote-private", "--quiet", "-q", "--json", "--help", "-h"]);
+
+/** taintwall-mcp's arguments read the way taintwall-mcp reads them, or null when a value is missing. */
+export function parseProxyArgs(argv) {
+  const p = { remote: undefined, positional: [], command: null };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--") { p.command = argv.slice(i + 1); break; }
+    const flag = TW_VALUE.find((f) => a === f || a.startsWith(`${f}=`));
+    if (flag) {
+      let v;
+      if (a.includes("=")) v = a.slice(a.indexOf("=") + 1);
+      else { if (i + 1 >= argv.length) return null; v = argv[++i]; }
+      if (flag === "--remote") p.remote = v;
+      continue;
+    }
+    if (!TW_BOOL.has(a)) p.positional.push(a);
+  }
+  return p;
+}
+
+/** An address taintwall-mcp accepts for --remote: https, or http on localhost, 127.x or [::1], with no login. */
+export function acceptedRemote(url) {
+  let u;
+  try { u = new URL(String(url)); } catch { return false; }
+  if (u.username || u.password) return false;
+  if (u.protocol === "https:") return true;
+  return u.protocol === "http:" && (u.hostname === "localhost" || u.hostname === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(u.hostname));
+}
+
+/** True when these taintwall-mcp arguments put a server behind the proxy: a command after "--", or an accepted --remote. */
+function proxyGuards(argv) {
+  const p = parseProxyArgs(argv);
+  if (!p || p.positional.length > 0) return false;
+  if (p.command) return p.command.length > 0 && p.remote === undefined;
+  return p.remote !== undefined && acceptedRemote(p.remote);
+}
+
+/** True when the entry runs taintwall-mcp (in any npx form, bare, or through cmd /c) guarding a server: a command
+ *  after "--", or (taintwall-mcp 0.7.0) `--remote <https url>`. Any version is accepted. */
 export function isGuarded(s) {
   const u = unwrapCmd(s.command, Array.isArray(s.args) ? s.args.map(String) : []);
   const cmd = basename(String(u.command ?? "")).replace(/\.(cmd|exe)$/i, "");
   const args = u.args;
-  const dd = args.indexOf("--");
-  const hasServer = dd >= 0 && dd < args.length - 1;
-  // taintwall-mcp 0.7.0 guards a remote server with `--remote <url>` and no "--".
-  const remote = dd < 0 && args.some((a, i) => (a === "--remote" && i < args.length - 1) || /^--remote=\S/.test(a));
-  if (BIN_TW.test(cmd)) return hasServer || remote;
+  if (BIN_TW.test(cmd)) return proxyGuards(args);
   if (cmd !== "npx") return false;
   const pkgs = [];
+  let i = 0;
   let bin = null;
-  const end = dd < 0 ? args.length : dd;
-  for (let i = 0; i < end; i++) {
+  for (; i < args.length; i++) {
     const a = args[i];
     if (a === "-y" || a === "--yes" || a === "-q" || a === "--quiet") continue;
     if (a === "-p" || a === "--package") { pkgs.push(args[++i] ?? ""); continue; }
@@ -126,38 +213,53 @@ export function isGuarded(s) {
     break;
   }
   if (!bin) return false;
-  if (pkgs.length === 0) return BIN_TW.test(bin) && (hasServer || remote);
-  return bin === "taintwall-mcp" && pkgs.every((p) => PKG_TW.test(p)) && (hasServer || remote);
+  const rest = args.slice(i + 1);
+  if (pkgs.length === 0) return BIN_TW.test(bin) && proxyGuards(rest);
+  return bin === "taintwall-mcp" && pkgs.every((p) => PKG_TW.test(p)) && proxyGuards(rest);
 }
 
 function mentionsTaintwall(s) {
   return /taintwall/i.test([s.command, ...(Array.isArray(s.args) ? s.args : [])].map(String).join(" "));
 }
 
+const REMOTE_TYPES = { http: "http", "streamable-http": "http", streamablehttp: "http", sse: "sse", ws: "ws", websocket: "ws" };
+
 function isRemote(s) {
-  return typeof s.url === "string" || ["http", "sse", "ws", "streamable-http"].includes(String(s.type ?? "").toLowerCase());
+  return typeof s.url === "string" || String(s.type ?? "").toLowerCase() in REMOTE_TYPES;
 }
 
-/** The address of a remote entry without login, query or fragment, or a placeholder when it is not a URL. */
-function remoteAddress(s) {
-  try {
-    const u = new URL(String(s.url));
-    return `${u.origin}${u.pathname}`;
-  } catch {
-    return "<its https url>";
-  }
+/** http (Streamable HTTP), sse, ws, or unknown when the entry does not say. */
+function remoteKind(s) {
+  const t = REMOTE_TYPES[String(s.type ?? "").toLowerCase()];
+  if (t) return t;
+  return /^wss?:\/\//i.test(String(s.url ?? "")) ? "ws" : "unknown";
 }
 
 /** How to put a remote server behind taintwall-mcp 0.7.0 by hand. Nothing here is run or written by this script. */
 export function remoteSetup(s) {
-  const url = remoteAddress(s);
+  const kind = remoteKind(s);
+  if (kind === "sse" || kind === "ws") {
+    return { supported: false, reason: `taintwall-mcp 0.7.0 guards Streamable HTTP servers only. Legacy ${kind === "sse" ? "HTTP+SSE" : "WebSocket"} servers are not supported, so this one cannot go through it yet` };
+  }
+  if (kind === "unknown") {
+    return { supported: false, reason: "the entry does not say its transport. The --remote form fits only a Streamable HTTP server (type http); check the server's docs first" };
+  }
+  let url = "<its https url>";
+  let hadQuery = false;
+  try {
+    const u = new URL(String(s.url));
+    url = `${u.origin}${u.pathname}`;
+    hadQuery = u.search.length > 1;
+  } catch { /* placeholder */ }
   const args = ["-y", TW_MCP, "--remote", url, "--header", "Authorization: Bearer @secret:<name>"];
   return {
+    supported: true,
     entry: { type: "stdio", command: "npx", args },
     secretCommands: [`npx -y ${TW_MCP} secret set <name>`, `npx -y ${TW_MCP} secret allow <name> --remote ${url}`],
     notes: [
       "Set this up yourself: this plugin does not rewrite remote entries.",
       "Pick a secret name for <name>, run the two secret commands in your own terminal, and type the key there. Never put the key itself in the config.",
+      ...(hadQuery ? ["The address above drops the original query string. If the server needs it, add it back yourself; it must not hold a key (taintwall-mcp refuses one there)."] : []),
       "Leave out --header if the server needs no key. A server that needs an interactive OAuth sign-in cannot go through taintwall-mcp yet.",
       "https only (plain http only for localhost). Add --remote-private for a server on your LAN or VPN.",
       "Without --preset or --config /abs/path/taintwall.mcp.json, every tool call waits for a person.",
@@ -167,7 +269,11 @@ export function remoteSetup(s) {
 
 export function status(s) {
   if (s.disabled === true) return "disabled";
-  if (isRemote(s)) return "remote (not guarded: taintwall-mcp 0.7.0 can guard it with --remote; set that up by hand, see remoteSetup)";
+  if (isRemote(s)) {
+    return remoteSetup(s).supported
+      ? "remote (not guarded: taintwall-mcp 0.7.0 can guard it with --remote; set that up by hand, see remoteSetup)"
+      : "remote (not guarded, and taintwall-mcp 0.7.0 cannot guard it: see remoteSetup.reason)";
+  }
   if (!s.command) return "unknown (no command)";
   if (isGuarded(s)) return "guarded";
   if (mentionsTaintwall(s)) return "mentions taintwall but not in a form this plugin knows (check it by hand)";
@@ -254,6 +360,7 @@ function wrap(o, project) {
   if (s.disabled === true) throw new UserError(`${o.name} is disabled. Nothing to do`);
   if (isRemote(s)) {
     const r = remoteSetup(s);
+    if (!r.supported) throw new UserError(`${o.name} is a remote server. This plugin does not rewrite remote entries. Nothing was changed. Also, ${r.reason}`);
     throw new UserError([
       `${o.name} is a remote server. This plugin does not rewrite remote entries. Nothing was changed.`,
       `taintwall-mcp 0.7.0 can guard it if you set it up yourself. Replace the entry with a stdio entry that runs:`,
@@ -263,6 +370,7 @@ function wrap(o, project) {
       ...r.notes.slice(2),
     ].join("\n"));
   }
+
   if (!s.command) throw new UserError(`${o.name} has no command`);
   if (isGuarded(s)) throw new UserError(`${o.name} already runs through taintwall-mcp`);
   if (mentionsTaintwall(s)) throw new UserError(`${o.name} already mentions taintwall in its command. Check it by hand (or run taintwall check) instead of wrapping it again`);
@@ -316,7 +424,6 @@ function wrap(o, project) {
       ],
       entryFile: f,
       originalFile: orig,
-      entryFile: f,
     };
   }
 
