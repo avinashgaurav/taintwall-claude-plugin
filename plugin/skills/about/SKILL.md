@@ -5,7 +5,9 @@ description: 'Explains what taintwall and taintwall-mcp protect against in an AI
 
 # What taintwall does, and its limits
 
-taintwall-mcp is a proxy that sits between your AI client (Claude Code, GitHub Copilot CLI or another) and one MCP server that runs over stdio:
+taintwall-mcp is a proxy that sits between your AI client (Claude Code, GitHub Copilot CLI or another) and one MCP
+server, either a local one that runs over stdio or, from taintwall 0.7.0, a remote one over Streamable HTTP
+(`--remote <https url>`):
 
 ```
 AI client  <->  taintwall-mcp  <->  MCP server
@@ -24,14 +26,26 @@ AI client  <->  taintwall-mcp  <->  MCP server
 - **Keys can stay out of the config.** `taintwall-mcp secret` holds an API key and gives it only to a server command
   the user allowed.
 
-Which tools count as read, write or critical comes from `--preset filesystem` or a `taintwall.mcp.json` config. With
-neither, every tool call waits for approval.
+Which tools count as read, write or critical comes from a built-in preset (`--preset filesystem`, `github`, `slack` or
+`postgres`) or a `taintwall.mcp.json` config. With neither, every tool call waits for approval.
+
+## Optional extras
+
+- **Claude Code's own tools.** `taintwall hook claude-code` is a Claude Code hook: after a tool brings in outside text,
+  risky built-in tools (Bash, Write, Edit and others) get Claude Code's permission prompt. The user pastes the
+  settings.json snippet themselves: https://github.com/avinashgaurav/taintwall/blob/main/docs/claude-code-hook.md
+- **Approve from your phone.** `--approver telegram` sends each held call to the user's private Telegram chat with
+  Approve and Deny buttons: https://github.com/avinashgaurav/taintwall/blob/main/docs/approvals.md#approve-from-your-phone-telegram
 
 ## Limits
 
-- **stdio servers only.** Remote MCP servers (`http`, `sse`, `ws`) are not covered.
+- **Remote servers only through `--remote`.** A remote MCP server is covered only when it runs as
+  `taintwall-mcp --remote <https url>`, with any key in `--header` as `@secret:<name>`. Servers that need an
+  interactive OAuth sign-in are not supported yet, nor are legacy HTTP+SSE or WebSocket servers.
 - **Only calls through the proxy.** The client's own built-in tools (shell, file edits, web fetch), other MCP servers,
-  and any server not wrapped run with no taintwall check. Run the taintwall `check` skill to find gaps.
+  and any server not wrapped run with no taintwall check, unless the Claude Code hook above is set up. The hook has
+  its own limits (for example, its Bash network patterns are defeated by obfuscation); see its docs. Run the
+  taintwall `check` skill to find gaps.
 - **Taint is per server.** If the agent reads through one server and sends through another, each proxy sees only its
   own side.
 - **Resource reads and prompts are not gated.** They taint the session and are redacted, but they always run.

@@ -8,7 +8,7 @@ GitHub Copilot CLI.
 | `check` | Runs `taintwall check` and lists tools that skip taintwall. Reports only. | Yes | Yes |
 | `approvals` | Lists calls waiting for approval and gives you the command to answer in your terminal. | Yes | Yes |
 | `about` | Explains what taintwall covers and what it does not. | Yes | Yes |
-| `guard` | Puts one stdio MCP server in Claude Code's config behind `taintwall-mcp`, after you say yes. | Yes | No (stops, changes nothing) |
+| `guard` | Puts one stdio MCP server in Claude Code's config behind `taintwall-mcp` (with the preset that fits: filesystem, github, slack or postgres), after you say yes. Explains how to guard a remote server by hand. | Yes | No (stops, changes nothing) |
 
 Install (Claude Code):
 

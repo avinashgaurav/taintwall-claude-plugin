@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Lists the MCP servers in Claude Code's config files and puts one stdio server behind taintwall-mcp.
+// Lists the MCP servers in Claude Code's config files and puts one stdio server behind taintwall-mcp. Remote servers
+// are listed with the `--remote` form to set up by hand; this script never rewrites them.
 //
 //   node mcp-config.mjs list [--project <dir>]
-//   node mcp-config.mjs wrap --name <server> --scope project|local|user [--project <dir>] [--preset filesystem]
+//   node mcp-config.mjs wrap --name <server> --scope project|local|user [--project <dir>] [--preset filesystem|github|slack|postgres]
 //   node mcp-config.mjs wrap ... --apply --confirm <code>
 //
 // wrap without --apply only prints the change and a confirm code. --apply needs that exact code, so nothing is written
@@ -66,7 +67,28 @@ export function mask(args) {
 }
 
 /** taintwall-mcp release that wrap pins. Bump with each plugin release after testing it. */
-export const TW_MCP = "taintwall-mcp@0.6.0";
+export const TW_MCP = "taintwall-mcp@0.7.0";
+
+/** Built-in presets of taintwall-mcp 0.7.0. */
+export const PRESETS = ["filesystem", "github", "slack", "postgres"];
+
+// Server package (or docker image / binary) -> preset. Versions and image tags are ignored.
+const PRESET_MATCH = [
+  [/^@modelcontextprotocol\/server-filesystem(@.*)?$/, "filesystem"],
+  [/^@modelcontextprotocol\/server-github(@.*)?$/, "github"],
+  [/(^|\/)github-mcp-server([:@].*)?$/, "github"],
+  [/^@modelcontextprotocol\/server-slack(@.*)?$/, "slack"],
+  [/^@zencoderai\/slack-mcp-server(@.*)?$/, "slack"],
+  [/^@modelcontextprotocol\/server-postgres(@.*)?$/, "postgres"],
+];
+
+/** The preset that fits a stdio server entry, from the package it runs, or null. */
+export function suggestPreset(s) {
+  for (const a of [s.command, ...(Array.isArray(s.args) ? s.args : [])].map((x) => String(x ?? ""))) {
+    for (const [re, preset] of PRESET_MATCH) if (re.test(a)) return preset;
+  }
+  return null;
+}
 
 const PKG_TW = /^taintwall(-mcp)?(@[\w.^~<>=*-]+)?$/;
 const BIN_TW = /^taintwall-mcp(@[\w.^~<>=*-]+)?$/;
@@ -87,7 +109,9 @@ export function isGuarded(s) {
   const args = u.args;
   const dd = args.indexOf("--");
   const hasServer = dd >= 0 && dd < args.length - 1;
-  if (BIN_TW.test(cmd)) return hasServer;
+  // taintwall-mcp 0.7.0 guards a remote server with `--remote <url>` and no "--".
+  const remote = dd < 0 && args.some((a, i) => (a === "--remote" && i < args.length - 1) || /^--remote=\S/.test(a));
+  if (BIN_TW.test(cmd)) return hasServer || remote;
   if (cmd !== "npx") return false;
   const pkgs = [];
   let bin = null;
@@ -102,8 +126,8 @@ export function isGuarded(s) {
     break;
   }
   if (!bin) return false;
-  if (pkgs.length === 0) return BIN_TW.test(bin) && hasServer;
-  return bin === "taintwall-mcp" && pkgs.every((p) => PKG_TW.test(p)) && hasServer;
+  if (pkgs.length === 0) return BIN_TW.test(bin) && (hasServer || remote);
+  return bin === "taintwall-mcp" && pkgs.every((p) => PKG_TW.test(p)) && (hasServer || remote);
 }
 
 function mentionsTaintwall(s) {
@@ -114,9 +138,36 @@ function isRemote(s) {
   return typeof s.url === "string" || ["http", "sse", "ws", "streamable-http"].includes(String(s.type ?? "").toLowerCase());
 }
 
+/** The address of a remote entry without login, query or fragment, or a placeholder when it is not a URL. */
+function remoteAddress(s) {
+  try {
+    const u = new URL(String(s.url));
+    return `${u.origin}${u.pathname}`;
+  } catch {
+    return "<its https url>";
+  }
+}
+
+/** How to put a remote server behind taintwall-mcp 0.7.0 by hand. Nothing here is run or written by this script. */
+export function remoteSetup(s) {
+  const url = remoteAddress(s);
+  const args = ["-y", TW_MCP, "--remote", url, "--header", "Authorization: Bearer @secret:<name>"];
+  return {
+    entry: { type: "stdio", command: "npx", args },
+    secretCommands: [`npx -y ${TW_MCP} secret set <name>`, `npx -y ${TW_MCP} secret allow <name> --remote ${url}`],
+    notes: [
+      "Set this up yourself: this plugin does not rewrite remote entries.",
+      "Pick a secret name for <name>, run the two secret commands in your own terminal, and type the key there. Never put the key itself in the config.",
+      "Leave out --header if the server needs no key. A server that needs an interactive OAuth sign-in cannot go through taintwall-mcp yet.",
+      "https only (plain http only for localhost). Add --remote-private for a server on your LAN or VPN.",
+      "Without --preset or --config /abs/path/taintwall.mcp.json, every tool call waits for a person.",
+    ],
+  };
+}
+
 export function status(s) {
   if (s.disabled === true) return "disabled";
-  if (isRemote(s)) return "remote (not covered: taintwall-mcp only runs stdio servers)";
+  if (isRemote(s)) return "remote (not guarded: taintwall-mcp 0.7.0 can guard it with --remote; set that up by hand, see remoteSetup)";
   if (!s.command) return "unknown (no command)";
   if (isGuarded(s)) return "guarded";
   if (mentionsTaintwall(s)) return "mentions taintwall but not in a form this plugin knows (check it by hand)";
@@ -157,7 +208,9 @@ function list(project) {
         file: src.file,
         name,
         status: status(s),
-        ...(isRemote(s) ? { url: cleanUrls(String(s.url ?? "")) } : { command: cleanUrls(String(s.command ?? "")), args: mask(Array.isArray(s.args) ? s.args : []) }),
+        ...(isRemote(s)
+          ? { url: cleanUrls(String(s.url ?? "")), ...(s.disabled === true ? {} : { remoteSetup: remoteSetup(s) }) }
+          : { command: cleanUrls(String(s.command ?? "")), args: mask(Array.isArray(s.args) ? s.args : []), suggestedPreset: suggestPreset(s) }),
         envNames: Object.keys(s.env ?? {}),
       });
     }
@@ -192,14 +245,24 @@ function wrap(o, project) {
   if (!o.name) throw new UserError("give --name <server>");
   const src = sources(project).find((x) => x.scope === o.scope);
   if (!src) throw new UserError("give --scope project, local or user");
-  if (o.preset !== undefined && o.preset !== "filesystem") throw new UserError("the only preset is filesystem");
+  if (o.preset !== undefined && !PRESETS.includes(o.preset)) throw new UserError(`unknown preset ${JSON.stringify(o.preset)}. The presets are ${PRESETS.join(", ")}`);
   if (!existsSync(src.file)) throw new UserError(`${src.file} does not exist`);
 
   const { text, obj } = readJson(src.file);
   const s = src.pick(obj)?.[o.name];
   if (!s) throw new UserError(`no server named ${JSON.stringify(o.name)} in ${o.scope} scope (${src.file})`);
   if (s.disabled === true) throw new UserError(`${o.name} is disabled. Nothing to do`);
-  if (isRemote(s)) throw new UserError(`${o.name} is a remote server. taintwall-mcp only runs stdio servers, so it cannot be put behind the proxy`);
+  if (isRemote(s)) {
+    const r = remoteSetup(s);
+    throw new UserError([
+      `${o.name} is a remote server. This plugin does not rewrite remote entries. Nothing was changed.`,
+      `taintwall-mcp 0.7.0 can guard it if you set it up yourself. Replace the entry with a stdio entry that runs:`,
+      `  npx ${r.entry.args.map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(" ")}`,
+      `and save the key in your own terminal (pick a secret name for <name>):`,
+      ...r.secretCommands.map((c) => `  ${c}`),
+      ...r.notes.slice(2),
+    ].join("\n"));
+  }
   if (!s.command) throw new UserError(`${o.name} has no command`);
   if (isGuarded(s)) throw new UserError(`${o.name} already runs through taintwall-mcp`);
   if (mentionsTaintwall(s)) throw new UserError(`${o.name} already mentions taintwall in its command. Check it by hand (or run taintwall check) instead of wrapping it again`);
@@ -212,10 +275,15 @@ function wrap(o, project) {
   const next = { ...s, command: "npx", args: newArgs };
   const code = confirmCode(src.file, s, next);
   const writable = src.scope === "project";
+  const suggested = suggestPreset(s);
   const report = {
     file: src.file,
     scope: o.scope,
     name: o.name,
+    preset: o.preset ?? null,
+    suggestedPreset: suggested,
+    ...(suggested && o.preset !== suggested ? { presetNote: `this server looks like the ${suggested} server: --preset ${suggested} fits it` } : {}),
+    ...(o.preset && suggested !== o.preset ? { presetWarning: `--preset ${o.preset} is made for another server, as far as this script can tell from the command. Its tool levels may not fit this one` } : {}),
     before: { command: cleanUrls(String(s.command)), args: mask(oldArgs) },
     after: { command: "npx", args: mask(newArgs) },
     keptAsIs: Object.keys(s).filter((k) => k !== "command" && k !== "args"),
@@ -285,7 +353,7 @@ export function main(argv) {
   const project = resolve(o.project ?? process.cwd());
   if (o._[0] === "list") return list(project);
   if (o._[0] === "wrap") return wrap(o, project);
-  throw new UserError("usage: list [--project dir] | wrap --name <server> --scope project|local|user [--project dir] [--preset filesystem] [--apply --confirm <code>]");
+  throw new UserError("usage: list [--project dir] | wrap --name <server> --scope project|local|user [--project dir] [--preset filesystem|github|slack|postgres] [--apply --confirm <code>]");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

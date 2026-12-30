@@ -1,7 +1,7 @@
 {
   "name": "taintwall",
-  "version": "0.1.1",
-  "description": "Put stdio MCP servers behind taintwall-mcp, see and answer pending approvals, and run taintwall check for unguarded tools. Every config change is shown first and made only after you say yes.",
+  "version": "0.1.2",
+  "description": "Put MCP servers behind taintwall-mcp 0.7.0 (stdio with the filesystem, github, slack or postgres preset; remote servers explained for you to set up), see and answer pending approvals, and run taintwall check for unguarded tools. Every config change is shown first and made only after you say yes.",
   "author": {
     "name": "Avinash Gaurav",
     "url": "https://github.com/avinashgaurav"

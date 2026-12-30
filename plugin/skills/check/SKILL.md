@@ -21,7 +21,7 @@ in), take the arguments from the user's message instead, and never pass the plac
 Tell the user it runs `npx`, which downloads the `taintwall` package the first time. Then run:
 
 ```bash
-npx -y -p taintwall@0.6.0 taintwall check --json [options]
+npx -y -p taintwall@0.7.0 taintwall check --json [options]
 ```
 
 Build `[options]` yourself from what the user asked for. Never paste the user's text into the shell. Only these are
@@ -30,17 +30,18 @@ allowed, each in single quotes:
 - one folder path (default: the current folder), for example `'./services/api'`. It must be a plain path: no `;`,
   `|`, `&`, `$`, backticks, quotes, newlines or a leading `-`;
 - `'--user-configs'`: also read the user's own configs (Claude Desktop, `~/.claude.json`, `~/.claude/settings.json`,
-  Cursor, Gemini, Codex, VS Code);
+  Cursor, Gemini, Codex, VS Code, and GitHub Copilot CLI's `~/.copilot/mcp-config.json`, or
+  `$COPILOT_HOME/mcp-config.json` when `COPILOT_HOME` is set);
 - `'--all-projects'`: with `--user-configs`, every project in `~/.claude.json`;
 - `'--lenient'`: trust adapter calls in other files.
 
 If the user asks for anything else, do not run it: say which options exist. Do not add options the user did not ask
 for.
 
-**What it does not read.** taintwall 0.6.0 does not read GitHub Copilot CLI's own MCP config: `~/.copilot/mcp-config.json`
-(user level) and `.github/mcp.json` (project level). It does read a project `.mcp.json`, which Copilot CLI also loads.
-If the user runs Copilot CLI, say plainly that servers in those two files were not checked, and that they should open
-them and look for stdio servers whose command does not run `taintwall-mcp`.
+**GitHub Copilot CLI.** In a folder, taintwall 0.7.0 reads `.mcp.json` and `.github/mcp.json`, including Copilot's
+bare form (each top-level key a server). Copilot's user config (`~/.copilot/mcp-config.json`) is read only with
+`--user-configs`. If the user runs Copilot CLI and did not ask for `--user-configs`, say that their user-level Copilot
+servers were not checked and that adding `--user-configs` covers them.
 
 ## Summarize
 
@@ -50,14 +51,19 @@ incomplete and list the reasons from `incomplete`. Never call an incomplete scan
 Give a short summary:
 
 - the number of gaps, then one line per gap: file and line, kind, name, and its `fix`;
-- remote MCP servers: say the proxy cannot cover them (stdio only). The user can accept one with a reason in
-  `taintwall-check.json` (see https://github.com/avinashgaurav/taintwall/blob/main/docs/check.md#accepting-an-mcp-server);
+- remote MCP servers: taintwall-mcp 0.7.0 can guard one with `--remote <url>` (the gap's `fix` shows the form; keys only
+  as `--header "Authorization: Bearer @secret:<name>"`, saved by the user with `taintwall-mcp secret set` and
+  `secret allow <name> --remote <url>`). A server that needs an interactive OAuth sign-in cannot be covered yet; the
+  user can accept it with a reason in `taintwall-check.json` (see https://github.com/avinashgaurav/taintwall/blob/main/docs/check.md#accepting-an-mcp-server).
+  In Claude Code, `/taintwall:guard` explains the `--remote` form but does not rewrite remote entries;
 - stdio servers in Claude Code's config: in Claude Code, offer `/taintwall:guard` to wrap them. In other clients,
   `guard` is not available: say the user can wrap a server by hand so it runs as
-  `npx -y taintwall-mcp@0.6.0 [--preset filesystem] -- <original command>`;
+  `npx -y taintwall-mcp@0.7.0 [--preset filesystem|github|slack|postgres] -- <original command>`, with a preset only
+  for the server it is made for;
 - what was covered, accepted and ignored, as counts.
 
-Never say "no gaps" in a way that suggests Copilot CLI's own config was covered.
+Never say "no gaps" in a way that suggests a config was covered that this run did not read (for example Copilot's
+user config without `--user-configs`).
 
 Always add: this is a heuristic. "No gaps found" does not prove every tool is guarded. It can miss tools and it can
 flag guarded ones.
