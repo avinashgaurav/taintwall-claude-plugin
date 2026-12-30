@@ -2,6 +2,7 @@
 # pull request that moves every pin to it (scripts/bump-taintwall.mjs) and bumps the plugin's patch version.
 # Nothing is merged: read the PR, test the plugin, then merge it yourself.
 # Needs the repo setting "Allow GitHub Actions to create and approve pull requests" (Settings > Actions > General).
+# GitHub turns scheduled workflows off after 60 days without repo activity; re-enable it on the Actions tab if so.
 name: Bump taintwall
 
 on:
@@ -9,9 +10,7 @@ on:
     - cron: "17 6 * * *"
   workflow_dispatch:
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 concurrency:
   group: bump-taintwall
@@ -20,13 +19,16 @@ concurrency:
 jobs:
   bump:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: true
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -46,7 +48,7 @@ jobs:
             echo "taintwall and taintwall-mcp differ; waiting until both are published."
             echo "next=" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          if [ "$core" = "$pinned" ] || [ "$(printf '%s\n%s\n' "$pinned" "$core" | sort -V | tail -1)" = "$pinned" ]; then
+          if [ "$(printf '%s\n%s\n' "$pinned" "$core" | sort -V | tail -1)" = "$pinned" ]; then
             echo "Already up to date."
             echo "next=" >> "$GITHUB_OUTPUT"; exit 0
           fi
@@ -60,16 +62,20 @@ jobs:
         run: |
           set -euo pipefail
           branch="bump/taintwall-$NEXT"
-          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
-            echo "Branch $branch already exists; a PR for $NEXT was opened before."; exit 0
+          if [ -n "$(gh pr list --head "$branch" --state all --json number --jq '.[].number')" ]; then
+            echo "A PR for taintwall $NEXT already exists (open, merged or closed); nothing to do."; exit 0
           fi
-          node scripts/bump-taintwall.mjs "$NEXT"
-          npm test
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -b "$branch"
-          git commit -am "Pin taintwall $NEXT"
-          git push origin "$branch"
+          if ! git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            node scripts/bump-taintwall.mjs "$NEXT"
+            npm test
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git checkout -b "$branch"
+            git commit -am "Pin taintwall $NEXT"
+            git push origin "$branch"
+          else
+            echo "Branch $branch exists without a PR (an earlier run stopped); opening the PR for it."
+          fi
           gh pr create --base main --head "$branch" \
             --title "Update for taintwall $NEXT" \
             --body "taintwall $NEXT is on npm. This moves every pin in the plugin to it and bumps the plugin's patch version. Tests pass.

@@ -69,13 +69,23 @@ for (const f of files) {
 
 // Plugin patch version, kept the same in both manifests.
 const manifests = ["plugin/.claude-plugin/plugin.json", "plugin/plugin.json"];
-const pluginVersion = JSON.parse(readFileSync(join(ROOT, manifests[0]), "utf8")).version;
+const versions = manifests.map((f) => JSON.parse(readFileSync(join(ROOT, f), "utf8")).version);
+if (versions[0] !== versions[1]) {
+  console.error(`Plugin manifests disagree: ${manifests[0]} ${versions[0]}, ${manifests[1]} ${versions[1]}`);
+  process.exit(1);
+}
+const pluginVersion = versions[0];
 const [ma, mi, pa] = pluginVersion.split(".").map(Number);
 const nextPlugin = `${ma}.${mi}.${pa + 1}`;
 for (const f of manifests) {
   const path = join(ROOT, f);
   const text = readFileSync(path, "utf8");
-  writeFileSync(path, text.replace(`"version": "${pluginVersion}"`, `"version": "${nextPlugin}"`));
+  const updated = text.replace(`"version": "${pluginVersion}"`, `"version": "${nextPlugin}"`);
+  if (updated === text) {
+    console.error(`Could not find "version": "${pluginVersion}" in ${f}`);
+    process.exit(1);
+  }
+  writeFileSync(path, updated);
 }
 
 console.log(`Replaced ${total} pins: taintwall ${current} -> ${next}. Plugin ${pluginVersion} -> ${nextPlugin}.`);
