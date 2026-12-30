@@ -1,0 +1,77 @@
+# Once a day, checks npm for a newer taintwall release. If both taintwall and taintwall-mcp have one, it opens a
+# pull request that moves every pin to it (scripts/bump-taintwall.mjs) and bumps the plugin's patch version.
+# Nothing is merged: read the PR, test the plugin, then merge it yourself.
+# Needs the repo setting "Allow GitHub Actions to create and approve pull requests" (Settings > Actions > General).
+name: Bump taintwall
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: bump-taintwall
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Compare npm with the pinned version
+        id: check
+        run: |
+          set -euo pipefail
+          core=$(npm view taintwall version)
+          mcp=$(npm view taintwall-mcp version)
+          pinned=$(node scripts/bump-taintwall.mjs --current)
+          echo "npm: taintwall $core, taintwall-mcp $mcp; pinned: $pinned"
+          semver='^[0-9]+\.[0-9]+\.[0-9]+$'
+          if ! [[ "$core" =~ $semver && "$mcp" =~ $semver ]]; then
+            echo "Unexpected version text from npm; stopping."; exit 1
+          fi
+          if [ "$core" != "$mcp" ]; then
+            echo "taintwall and taintwall-mcp differ; waiting until both are published."
+            echo "next=" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ "$core" = "$pinned" ] || [ "$(printf '%s\n%s\n' "$pinned" "$core" | sort -V | tail -1)" = "$pinned" ]; then
+            echo "Already up to date."
+            echo "next=" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "next=$core" >> "$GITHUB_OUTPUT"
+
+      - name: Open a pull request
+        if: steps.check.outputs.next != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEXT: ${{ steps.check.outputs.next }}
+        run: |
+          set -euo pipefail
+          branch="bump/taintwall-$NEXT"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "Branch $branch already exists; a PR for $NEXT was opened before."; exit 0
+          fi
+          node scripts/bump-taintwall.mjs "$NEXT"
+          npm test
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git commit -am "Pin taintwall $NEXT"
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" \
+            --title "Update for taintwall $NEXT" \
+            --body "taintwall $NEXT is on npm. This moves every pin in the plugin to it and bumps the plugin's patch version. Tests pass.
+
+          Before merging: read the taintwall $NEXT changelog for new presets, flags or changed output the skills should mention, and try the plugin once."

@@ -6,7 +6,7 @@ description: 'Explains what taintwall and taintwall-mcp protect against in an AI
 # What taintwall does, and its limits
 
 taintwall-mcp is a proxy that sits between your AI client (Claude Code, GitHub Copilot CLI or another) and one MCP
-server, either a local one that runs over stdio or, from taintwall 0.7.0, a remote one over Streamable HTTP
+server, either a local one that runs over stdio or a remote one over Streamable HTTP
 (`--remote <https url>`):
 
 ```
