@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "taintwall",
-  "version": "0.1.1",
-  "description": "Skills for taintwall-mcp: see and answer pending approvals, run taintwall check for unguarded MCP servers and tools, and learn what taintwall covers. Guarding a server automatically works in Claude Code only.",
+  "version": "0.1.2",
+  "description": "Skills for taintwall-mcp 0.7.0: see and answer pending approvals, run taintwall check for unguarded MCP servers and tools (Copilot CLI configs included), and learn what taintwall covers. Guarding a server automatically works in Claude Code only.",
   "author": {
     "name": "Avinash Gaurav",
     "url": "https://github.com/avinashgaurav"

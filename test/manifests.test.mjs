@@ -40,6 +40,17 @@ test("npx calls in skills and READMEs are pinned", () => {
   }
 });
 
+test("every taintwall pin matches the version guard writes", async () => {
+  const { TW_MCP } = await import("../plugin/scripts/mcp-config.mjs");
+  const want = TW_MCP.split("@")[1];
+  const files = ["README.md", "plugin/README.md", ...readdirSync(join(ROOT, "plugin", "skills")).map((n) => `plugin/skills/${n}/SKILL.md`)];
+  for (const f of files) {
+    for (const m of readFileSync(join(ROOT, f), "utf8").matchAll(/taintwall(?:-mcp)?@(\d+\.\d+\.\d+)/g)) {
+      assert.equal(m[1], want, `${f}: ${m[0]}`);
+    }
+  }
+});
+
 test("no em dashes in tracked files", () => {
   const files = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], { cwd: ROOT, encoding: "utf8" })
     .split("\n").filter((f) => f && !f.endsWith(".png") && existsSync(join(ROOT, f)));

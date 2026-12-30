@@ -1,6 +1,6 @@
 ---
 name: guard
-description: 'Show which of this project''s MCP servers are not behind taintwall-mcp, and put one stdio server behind it after the user says yes. Use when the user asks to guard, protect or wrap an MCP server with taintwall.'
+description: 'Show which of this project''s MCP servers are not behind taintwall-mcp, put one stdio server behind it (with the right preset) after the user says yes, and explain how to guard a remote server by hand. Use when the user asks to guard, protect or wrap an MCP server with taintwall.'
 argument-hint: "[server-name]"
 disable-model-invocation: true
 ---
@@ -8,7 +8,8 @@ disable-model-invocation: true
 # Guard an MCP server with taintwall-mcp
 
 Goal: show the user which MCP servers run without taintwall, then rewrite one stdio server entry so it runs as
-`npx -y taintwall-mcp@0.6.0 [--preset filesystem] -- <original command>`. Change nothing until the user says yes to the exact change.
+`npx -y taintwall-mcp@0.7.0 [--preset <preset>] -- <original command>`. Change nothing until the user says yes to the exact change.
+Remote servers are never rewritten: the skill explains how the user can guard one by hand.
 
 The user may have named a server: $ARGUMENTS
 
@@ -23,7 +24,7 @@ below shows. Also stop if this path is empty or still shows a literal `${...}` p
 
 When you stop, tell the user that `guard` works only in Claude Code, that nothing was changed, and offer the `check` skill to list
 unguarded servers. To guard a server in another client, they edit that client's MCP config by hand so the server runs
-as `npx -y taintwall-mcp@0.6.0 [--preset filesystem] -- <original command>`. Do not edit another client's config for them.
+as `npx -y taintwall-mcp@0.7.0 [--preset <preset>] -- <original command>`. Do not edit another client's config for them.
 
 ## 1. List the servers (read only)
 
@@ -41,9 +42,11 @@ strings) and the user, password and query of every URL. Do not open those files 
 Show the user a short table: name, scope, status. Status is one of:
 
 - `guarded`: already runs through taintwall-mcp. Nothing to do.
-- `unguarded`: a stdio server with no proxy. This plugin can propose a change.
-- `remote`: an `http`, `sse` or `ws` server. Say plainly that taintwall-mcp only runs stdio servers, so it cannot cover
-  this one, and that its tool calls do not go through taintwall. Never change a remote entry.
+- `unguarded`: a stdio server with no proxy. This plugin can propose a change. `suggestedPreset` names the preset that
+  fits the server's package, or is null.
+- `remote`: an `http`, `sse` or `ws` server. Its tool calls do not go through taintwall today. This plugin never changes
+  a remote entry, but taintwall-mcp 0.7.0 can guard one over Streamable HTTP if the user sets it up by hand. See
+  [Remote servers](#remote-servers-the-user-sets-these-up).
 - `mentions taintwall ...`: something taintwall-related in a form the script does not know. Leave it alone and suggest
   `/taintwall:check`.
 - `disabled`: skipped.
@@ -53,15 +56,25 @@ and suggest `/taintwall:check --user-configs` to see the rest.
 
 ## 2. Show the change (dry run, writes nothing)
 
-Ask which unguarded server to wrap, unless the user already named one. Add `--preset filesystem` only when the server
-runs `@modelcontextprotocol/server-filesystem`; there is no other preset.
+Ask which unguarded server to wrap, unless the user already named one. Add `--preset <preset>` only when the server's
+`suggestedPreset` names it:
+
+| Server | Preset |
+|---|---|
+| `@modelcontextprotocol/server-filesystem` | `filesystem` |
+| `github/github-mcp-server` (docker image `ghcr.io/github/github-mcp-server`), `@modelcontextprotocol/server-github` | `github` |
+| `@modelcontextprotocol/server-slack`, `@zencoderai/slack-mcp-server` | `slack` |
+| `@modelcontextprotocol/server-postgres` | `postgres` |
+
+There are no other presets. For any other server, leave `--preset` out.
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/mcp-config.mjs" wrap --name <server> --scope <project|local|user> [--preset filesystem]
+node "${CLAUDE_PLUGIN_ROOT}/scripts/mcp-config.mjs" wrap --name <server> --scope <project|local|user> [--preset <preset>]
 ```
 
-The script refuses remote, disabled and already guarded servers, and any Windows `cmd /c` entry (it tells the user how to
-edit that one by hand). Pass its message on as it is.
+The script refuses remote, disabled and already guarded servers, any Windows `cmd /c` entry (it tells the user how to
+edit that one by hand) and an unknown preset. Pass its message on as it is. If the output has `presetNote` or
+`presetWarning`, tell the user.
 
 Show the user, before anything else:
 
@@ -70,8 +83,10 @@ Show the user, before anything else:
 - `willWrite`: for project scope, the `.mcp.json` path. For local or user scope, nothing is written: the plugin never
   edits `~/.claude.json` (Claude Code rewrites it while it runs). The user gets `claude mcp` commands to run instead;
 - the `confirm` code;
-- what it means in use. With `--preset filesystem`: reads run freely, and once the session has read a file, each write
-  waits for a person. Without a preset or a config file: **every tool call waits for a person's approval**. To let
+- what it means in use. With a preset: reads run freely, and most of them taint the session; after that, writes wait for a person,
+  and the most dangerous tools (moving a file, pushing or merging on GitHub, posting to Slack, any SQL that is not one
+  plain read) always wait. A tool the preset does not list waits for a person. Without a preset or a config file:
+  **every tool call waits for a person's approval**. To let
   safe tools run freely, the user writes a `taintwall.mcp.json` and adds `--config /abs/path/taintwall.mcp.json`
   (see https://github.com/avinashgaurav/taintwall/blob/main/docs/mcp-proxy.md#config). Offer to help write one; do not
   create it unless asked.
@@ -83,7 +98,7 @@ Then ask: "Make this change? Confirm code <code>. (yes/no)". Anything but a clea
 Run the same command with `--apply --confirm <code>`, using the code the user just saw:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/mcp-config.mjs" wrap --name <server> --scope <scope> [--preset filesystem] --apply --confirm <code>
+node "${CLAUDE_PLUGIN_ROOT}/scripts/mcp-config.mjs" wrap --name <server> --scope <scope> [--preset <preset>] --apply --confirm <code>
 ```
 
 The script refuses a missing or different code, and refuses if the file changed since the dry run.
@@ -118,15 +133,40 @@ Then tell the user:
   terminal (see `/taintwall:approvals`).
 
 If the server's entry has env variables with key or token names (`envNames`), mention, as an option only, that
-taintwall can hold the key instead of the config: `npx -y taintwall-mcp@0.6.0 secret set <name>` and `secret allow`, run by
+taintwall can hold the key instead of the config: `npx -y taintwall-mcp@0.7.0 secret set <name>` and `secret allow`, run by
 the user in a terminal. See
 https://github.com/avinashgaurav/taintwall/blob/main/docs/mcp-proxy.md#keep-keys-out-of-the-ai-app. Do not run these
 yourself.
+
+## Remote servers: the user sets these up
+
+The script never rewrites a remote entry, and `wrap` refuses one. taintwall-mcp 0.7.0 can still guard a server that
+speaks MCP's Streamable HTTP: the client starts taintwall-mcp as a local stdio server, and the proxy talks HTTPS to the
+remote one. `list` gives `remoteSetup` for each remote server.
+
+If `remoteSetup.supported` is false (legacy `sse` and `ws`/`websocket` servers, or an entry with no transport type),
+tell the user its `reason`: taintwall-mcp 0.7.0 cannot guard that server. Offer nothing else.
+
+If it is true (`http` or `streamable-http`), show the user:
+
+- the stdio entry that replaces the remote one: `npx -y taintwall-mcp@0.7.0 --remote <url> --header "Authorization: Bearer @secret:<name>"`.
+  `<name>` is a placeholder: the user picks a secret name. Leave out `--header` if the server needs no key. The address
+  drops the original query string; if the server needs it, the user adds it back, and it must not hold a key;
+- the two commands the user runs in their own terminal to save the key and allow it for that server's origin:
+  `npx -y taintwall-mcp@0.7.0 secret set <name>` and `npx -y taintwall-mcp@0.7.0 secret allow <name> --remote <url>`.
+  The user types the key there. Never ask for it, and never put a raw key in a header or the config;
+- https only (plain http only for localhost); `--remote-private` for a LAN or VPN server;
+- servers that need an interactive OAuth sign-in cannot go through taintwall-mcp yet;
+- without `--preset` or `--config`, every tool call waits for a person.
+
+Do not edit the entry or run these commands for them. Details:
+https://github.com/avinashgaurav/taintwall/blob/main/docs/mcp-proxy.md#remote-servers
 
 ## Rules
 
 - One server per change, and `--apply` only with the confirm code the user said yes to.
 - Never write `~/.claude.json`, by script or by hand.
-- Never edit a remote server, a disabled server, a `cmd /c` entry, or one that is already guarded.
+- Never edit a remote server (only explain the `--remote` form), a disabled server, a `cmd /c` entry, or one that is
+  already guarded.
 - Never print or copy env values, headers or hidden arguments.
 - Never add taintwall commands (including `--apply`) to Claude Code's allowed-commands list, or suggest it.
