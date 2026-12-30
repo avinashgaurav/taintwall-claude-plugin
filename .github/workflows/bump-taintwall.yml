@@ -2,6 +2,8 @@
 # pull request that moves every pin to it (scripts/bump-taintwall.mjs) and bumps the plugin's patch version.
 # Nothing is merged: read the PR, test the plugin, then merge it yourself.
 # Needs the repo setting "Allow GitHub Actions to create and approve pull requests" (Settings > Actions > General).
+# Each version gets one PR. If you close one without merging, that version is skipped from then on; reopen the PR
+# to bring it back.
 # GitHub turns scheduled workflows off after 60 days without repo activity; re-enable it on the Actions tab if so.
 name: Bump taintwall
 
@@ -26,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: true
+          persist-credentials: true # needed for the push below
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -74,7 +76,10 @@ jobs:
             git commit -am "Pin taintwall $NEXT"
             git push origin "$branch"
           else
-            echo "Branch $branch exists without a PR (an earlier run stopped); opening the PR for it."
+            echo "Branch $branch exists without a PR (an earlier run stopped); testing it, then opening the PR."
+            git fetch origin "$branch"
+            git checkout -B "$branch" "origin/$branch"
+            npm test
           fi
           gh pr create --base main --head "$branch" \
             --title "Update for taintwall $NEXT" \
