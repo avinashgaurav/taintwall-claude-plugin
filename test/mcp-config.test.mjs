@@ -46,7 +46,7 @@ test("isGuarded knows every proxy form", () => {
   assert.ok(!g("npx", ["-y", "evil-taintwall-mcp", "--", "x"]));
   assert.ok(!g("npx", ["-y", "@modelcontextprotocol/server-filesystem"]));
   assert.match(status({ command: "sh", args: ["-c", "taintwall-mcp -- x"] }), /mentions taintwall/);
-  assert.ok(g("npx", ["-y", "taintwall-mcp@0.7.0", "--remote", "https://h/mcp", "--header", "Authorization: Bearer @secret:x"]), "remote form");
+  assert.ok(g("npx", ["-y", "taintwall-mcp@0.8.0", "--remote", "https://h/mcp", "--header", "Authorization: Bearer @secret:x"]), "remote form");
   assert.ok(g("npx", ["-y", "taintwall-mcp@9.9.9", "--preset", "github", "--", "x"]), "any version");
   assert.ok(!g("npx", ["-y", "taintwall-mcp", "--remote"]), "--remote with no url");
   assert.ok(g("taintwall-mcp", ["--config", "/c.json", "--remote=https://h/mcp", "--remote-timeout", "300", "--remote-private"]));
@@ -65,7 +65,7 @@ test("isGuarded knows every proxy form", () => {
     ["secret", "allow", "x", "--", "srv"],
     ["--remote", "https://h/mcp", "--", "x"],
   ]) {
-    assert.ok(!g("npx", ["-y", "taintwall-mcp@0.7.0", ...spoof]), JSON.stringify(spoof));
+    assert.ok(!g("npx", ["-y", "taintwall-mcp@0.8.0", ...spoof]), JSON.stringify(spoof));
     assert.ok(!g("taintwall-mcp", spoof), `bare ${JSON.stringify(spoof)}`);
   }
 });
@@ -93,8 +93,8 @@ test("suggestPreset matches the server package", () => {
 
 test("remoteSetup gives the --remote form with a placeholder secret and no login or query", () => {
   const r = remoteSetup({ type: "http", url: "https://u:p@mcp.example.com/mcp?key=abc" });
-  assert.deepEqual(r.entry.args, ["-y", "taintwall-mcp@0.7.0", "--remote", "https://mcp.example.com/mcp", "--header", "Authorization: Bearer @secret:<name>"]);
-  assert.equal(r.secretCommands[1], "npx -y taintwall-mcp@0.7.0 secret allow <name> --remote https://mcp.example.com/mcp");
+  assert.deepEqual(r.entry.args, ["-y", "taintwall-mcp@0.8.0", "--remote", "https://mcp.example.com/mcp", "--header", "Authorization: Bearer @secret:<name>"]);
+  assert.equal(r.secretCommands[1], "npx -y taintwall-mcp@0.8.0 secret allow <name> --remote https://mcp.example.com/mcp");
   assert.deepEqual(leaks(r, "u:p", "abc"), []);
   assert.match(status({ type: "http", url: "https://h/mcp" }), /can guard it with --remote/);
   assert.equal(r.supported, true);
@@ -144,13 +144,13 @@ test("wrap writes .mcp.json after the confirm code, keeps env, backs up outside 
   const done = t.run("wrap", "--name", "fs", "--scope", "project", "--preset", "filesystem", "--apply", "--confirm", dry.json.confirm);
   assert.equal(done.code, 0, done.err);
   const written = JSON.parse(readFileSync(join(t.proj, ".mcp.json"), "utf8")).mcpServers.fs;
-  assert.deepEqual(written.args.slice(0, 5), ["-y", "taintwall-mcp@0.7.0", "--preset", "filesystem", "--"]);
+  assert.deepEqual(written.args.slice(0, 5), ["-y", "taintwall-mcp@0.8.0", "--preset", "filesystem", "--"]);
   assert.equal(written.env.X_TOKEN, "supersecretvalue");
   assert.ok(done.json.backup.startsWith(join(t.home, ".taintwall", "plugin-backups")) && existsSync(done.json.backup));
   assert.equal(t.run("wrap", "--name", "fs", "--scope", "project").code, 2, "no double wrap");
 });
 
-test("wrap accepts every 0.7.0 preset, refuses others, and suggests the fitting one", () => {
+test("wrap accepts every preset, refuses others, and suggests the fitting one", () => {
   const GH = { command: "docker", args: ["run", "-i", "--rm", "ghcr.io/github/github-mcp-server"] };
   const t = setup({ mcpServers: { gh: GH, fs: FS } });
   for (const preset of ["filesystem", "github", "slack", "postgres"]) {
@@ -162,7 +162,7 @@ test("wrap accepts every 0.7.0 preset, refuses others, and suggests the fitting 
   assert.equal(none.json.suggestedPreset, "github"); assert.match(none.json.presetNote, /--preset github/);
   const ok = t.run("wrap", "--name", "gh", "--scope", "project", "--preset", "github");
   assert.equal(ok.json.presetNote, undefined); assert.equal(ok.json.presetWarning, undefined);
-  assert.deepEqual(ok.json.after.args.slice(0, 5), ["-y", "taintwall-mcp@0.7.0", "--preset", "github", "--"]);
+  assert.deepEqual(ok.json.after.args.slice(0, 5), ["-y", "taintwall-mcp@0.8.0", "--preset", "github", "--"]);
   assert.match(t.run("wrap", "--name", "fs", "--scope", "project", "--preset", "slack").json.presetWarning, /another server/);
   const l = t.run("list").json.servers;
   assert.equal(l.find((x) => x.name === "gh").suggestedPreset, "github");
@@ -182,7 +182,7 @@ test("wrap never writes ~/.claude.json; prints claude mcp commands instead", () 
   assert.equal(JSON.parse(readFileSync(done.json.originalFile, "utf8")).args[1], "srv");
   assert.ok(done.json.entryFile.startsWith(join(t.home, ".taintwall", "plugin-backups")));
   assert.ok(!done.out.includes("ghp_secretsecret1"));
-  assert.equal(JSON.parse(readFileSync(done.json.entryFile, "utf8")).args[1], "taintwall-mcp@0.7.0");
+  assert.equal(JSON.parse(readFileSync(done.json.entryFile, "utf8")).args[1], "taintwall-mcp@0.8.0");
 });
 
 test("wrap refuses cmd /c, remote and malformed JSON cleanly", () => {

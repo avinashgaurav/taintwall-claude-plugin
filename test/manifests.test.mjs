@@ -57,3 +57,18 @@ test("no em dashes in tracked files", () => {
   const bad = files.filter((f) => readFileSync(join(ROOT, f), "utf8").includes("\u2014"));
   assert.deepEqual(bad, []);
 });
+
+test("no history mentions of a taintwall version that a bump would rewrite", () => {
+  const files = execFileSync("git", ["ls-files"], { cwd: ROOT, encoding: "utf8" })
+    .split("\n").filter((f) => /\.(md|mjs|json)$/.test(f) && !f.startsWith("scripts/") && existsSync(join(ROOT, f)));
+  for (const f of files) {
+    const text = readFileSync(join(ROOT, f), "utf8");
+    assert.doesNotMatch(text, /\b(?:from|since|before|until|in|added in) taintwall(?:-mcp)? \d+\.\d+\.\d+/i, f);
+  }
+});
+
+test("bump script reports the version guard writes", async () => {
+  const { TW_MCP } = await import("../plugin/scripts/mcp-config.mjs");
+  const out = execFileSync(process.execPath, [join(ROOT, "scripts/bump-taintwall.mjs"), "--current"], { encoding: "utf8" }).trim();
+  assert.equal(out, TW_MCP.split("@")[1]);
+});

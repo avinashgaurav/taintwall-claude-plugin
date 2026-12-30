@@ -6,7 +6,7 @@ description: 'Explains what taintwall and taintwall-mcp protect against in an AI
 # What taintwall does, and its limits
 
 taintwall-mcp is a proxy that sits between your AI client (Claude Code, GitHub Copilot CLI or another) and one MCP
-server, either a local one that runs over stdio or, from taintwall 0.7.0, a remote one over Streamable HTTP
+server, either a local one that runs over stdio or a remote one over Streamable HTTP
 (`--remote <https url>`):
 
 ```
@@ -32,8 +32,10 @@ Which tools count as read, write or critical comes from a built-in preset (`--pr
 ## Optional extras
 
 - **Claude Code's own tools.** `taintwall hook claude-code` is a Claude Code hook: after a tool brings in outside text,
-  risky built-in tools (Bash, Write, Edit and others) get Claude Code's permission prompt. The user pastes the
-  settings.json snippet themselves: https://github.com/avinashgaurav/taintwall/blob/main/docs/claude-code-hook.md
+  risky built-in tools (Bash, Write, Edit and others) get Claude Code's permission prompt. From 0.8.0 it also has a
+  secret guard, on by default: Claude Code asks before reading `.env` files or keys, and before a known secret goes
+  out in a command or a web request. `taintwall init claude-code` prints the settings.json snippet, and the user pastes
+  it themselves: https://github.com/avinashgaurav/taintwall/blob/main/docs/claude-code-hook.md
 - **Approve from your phone.** `--approver telegram` sends each held call to the user's private Telegram chat with
   Approve and Deny buttons: https://github.com/avinashgaurav/taintwall/blob/main/docs/approvals.md#approve-from-your-phone-telegram
 
