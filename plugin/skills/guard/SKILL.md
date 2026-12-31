@@ -8,7 +8,7 @@ disable-model-invocation: true
 # Guard an MCP server with taintwall-mcp
 
 Goal: show the user which MCP servers run without taintwall, then rewrite one stdio server entry so it runs as
-`npx -y taintwall-mcp@0.8.0 [--preset <preset>] -- <original command>`. Change nothing until the user says yes to the exact change.
+`npx -y taintwall-mcp@0.9.0 [--preset <preset>] -- <original command>`. Change nothing until the user says yes to the exact change.
 Remote servers are never rewritten: the skill explains how the user can guard one by hand.
 
 The user may have named a server: $ARGUMENTS
@@ -24,7 +24,7 @@ below shows. Also stop if this path is empty or still shows a literal `${...}` p
 
 When you stop, tell the user that `guard` works only in Claude Code, that nothing was changed, and offer the `check` skill to list
 unguarded servers. To guard a server in another client, they edit that client's MCP config by hand so the server runs
-as `npx -y taintwall-mcp@0.8.0 [--preset <preset>] -- <original command>`. Do not edit another client's config for them.
+as `npx -y taintwall-mcp@0.9.0 [--preset <preset>] -- <original command>`. Do not edit another client's config for them.
 
 ## 1. List the servers (read only)
 
@@ -45,7 +45,7 @@ Show the user a short table: name, scope, status. Status is one of:
 - `unguarded`: a stdio server with no proxy. This plugin can propose a change. `suggestedPreset` names the preset that
   fits the server's package, or is null.
 - `remote`: an `http`, `sse` or `ws` server. Its tool calls do not go through taintwall today. This plugin never changes
-  a remote entry, but taintwall-mcp 0.8.0 can guard one over Streamable HTTP if the user sets it up by hand. See
+  a remote entry, but taintwall-mcp 0.9.0 can guard one over Streamable HTTP if the user sets it up by hand. See
   [Remote servers](#remote-servers-the-user-sets-these-up).
 - `mentions taintwall ...`: something taintwall-related in a form the script does not know. Leave it alone and suggest
   `/taintwall:check`.
@@ -133,27 +133,27 @@ Then tell the user:
   terminal (see `/taintwall:approvals`).
 
 If the server's entry has env variables with key or token names (`envNames`), mention, as an option only, that
-taintwall can hold the key instead of the config: `npx -y taintwall-mcp@0.8.0 secret set <name>` and `secret allow`, run by
+taintwall can hold the key instead of the config: `npx -y taintwall-mcp@0.9.0 secret set <name>` and `secret allow`, run by
 the user in a terminal. See
 https://github.com/avinashgaurav/taintwall/blob/main/docs/mcp-proxy.md#keep-keys-out-of-the-ai-app. Do not run these
 yourself.
 
 ## Remote servers: the user sets these up
 
-The script never rewrites a remote entry, and `wrap` refuses one. taintwall-mcp 0.8.0 can still guard a server that
+The script never rewrites a remote entry, and `wrap` refuses one. taintwall-mcp 0.9.0 can still guard a server that
 speaks MCP's Streamable HTTP: the client starts taintwall-mcp as a local stdio server, and the proxy talks HTTPS to the
 remote one. `list` gives `remoteSetup` for each remote server.
 
 If `remoteSetup.supported` is false (legacy `sse` and `ws`/`websocket` servers, or an entry with no transport type),
-tell the user its `reason`: taintwall-mcp 0.8.0 cannot guard that server. Offer nothing else.
+tell the user its `reason`: taintwall-mcp 0.9.0 cannot guard that server. Offer nothing else.
 
 If it is true (`http` or `streamable-http`), show the user:
 
-- the stdio entry that replaces the remote one: `npx -y taintwall-mcp@0.8.0 --remote <url> --header "Authorization: Bearer @secret:<name>"`.
+- the stdio entry that replaces the remote one: `npx -y taintwall-mcp@0.9.0 --remote <url> --header "Authorization: Bearer @secret:<name>"`.
   `<name>` is a placeholder: the user picks a secret name. Leave out `--header` if the server needs no key. The address
   drops the original query string; if the server needs it, the user adds it back, and it must not hold a key;
 - the two commands the user runs in their own terminal to save the key and allow it for that server's origin:
-  `npx -y taintwall-mcp@0.8.0 secret set <name>` and `npx -y taintwall-mcp@0.8.0 secret allow <name> --remote <url>`.
+  `npx -y taintwall-mcp@0.9.0 secret set <name>` and `npx -y taintwall-mcp@0.9.0 secret allow <name> --remote <url>`.
   The user types the key there. Never ask for it, and never put a raw key in a header or the config;
 - https only (plain http only for localhost); `--remote-private` for a LAN or VPN server;
 - servers that need an interactive OAuth sign-in cannot go through taintwall-mcp yet;

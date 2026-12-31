@@ -21,7 +21,7 @@ in), take the arguments from the user's message instead, and never pass the plac
 Tell the user it runs `npx`, which downloads the `taintwall` package the first time. Then run:
 
 ```bash
-npx -y -p taintwall@0.8.0 taintwall check --json [options]
+npx -y -p taintwall@0.9.0 taintwall check --json [options]
 ```
 
 Build `[options]` yourself from what the user asked for. Never paste the user's text into the shell. Only these are
@@ -38,7 +38,7 @@ allowed, each in single quotes:
 If the user asks for anything else, do not run it: say which options exist. Do not add options the user did not ask
 for.
 
-**GitHub Copilot CLI.** In a folder, taintwall 0.8.0 reads `.mcp.json` and `.github/mcp.json`, including Copilot's
+**GitHub Copilot CLI.** In a folder, taintwall 0.9.0 reads `.mcp.json` and `.github/mcp.json`, including Copilot's
 bare form (each top-level key a server). Copilot's user config (`~/.copilot/mcp-config.json`) is read only with
 `--user-configs`. If the user runs Copilot CLI and did not ask for `--user-configs`, say that their user-level Copilot
 servers were not checked and that adding `--user-configs` covers them.
@@ -51,7 +51,7 @@ incomplete and list the reasons from `incomplete`. Never call an incomplete scan
 Give a short summary:
 
 - the number of gaps, then one line per gap: file and line, kind, name, and its `fix`;
-- remote MCP servers: taintwall-mcp 0.8.0 can guard one with `--remote <url>` (the gap's `fix` shows the form; keys only
+- remote MCP servers: taintwall-mcp 0.9.0 can guard one with `--remote <url>` (the gap's `fix` shows the form; keys only
   as `--header "Authorization: Bearer @secret:<name>"`, saved by the user with `taintwall-mcp secret set` and
   `secret allow <name> --remote <url>`). Legacy `sse` or `ws` servers and servers that need an interactive OAuth
   sign-in cannot be covered yet; the
@@ -59,7 +59,7 @@ Give a short summary:
   In Claude Code, `/taintwall:guard` explains the `--remote` form but does not rewrite remote entries;
 - stdio servers in Claude Code's config: in Claude Code, offer `/taintwall:guard` to wrap them. In other clients,
   `guard` is not available: say the user can wrap a server by hand so it runs as
-  `npx -y taintwall-mcp@0.8.0 [--preset filesystem|github|slack|postgres] -- <original command>`, with a preset only
+  `npx -y taintwall-mcp@0.9.0 [--preset filesystem|github|slack|postgres] -- <original command>`, with a preset only
   for the server it is made for;
 - what was covered, accepted and ignored, as counts.
 
