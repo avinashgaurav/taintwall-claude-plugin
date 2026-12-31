@@ -9,7 +9,7 @@
     {
       "name": "taintwall",
       "source": "./plugin",
-      "description": "Put MCP servers behind taintwall-mcp 0.8.0 (stdio with the filesystem, github, slack or postgres preset; remote servers explained for you to set up), see and answer pending approvals, and run taintwall check for unguarded tools. Every config change is shown first and made only after you say yes.",
+      "description": "Put MCP servers behind taintwall-mcp 0.9.0 (stdio with the filesystem, github, slack or postgres preset; remote servers explained for you to set up), see and answer pending approvals, and run taintwall check for unguarded tools. Every config change is shown first and made only after you say yes.",
       "category": "security"
     }
   ]

@@ -67,9 +67,9 @@ export function mask(args) {
 }
 
 /** taintwall-mcp release that wrap pins. Bump with each plugin release after testing it. */
-export const TW_MCP = "taintwall-mcp@0.8.0";
+export const TW_MCP = "taintwall-mcp@0.9.0";
 
-/** Built-in presets of taintwall-mcp 0.8.0. */
+/** Built-in presets of taintwall-mcp 0.9.0. */
 export const PRESETS = ["filesystem", "github", "slack", "postgres"];
 
 // Server npm package -> preset. Versions are ignored.
@@ -193,7 +193,7 @@ function proxyGuards(argv) {
 }
 
 /** True when the entry runs taintwall-mcp (in any npx form, bare, or through cmd /c) guarding a server: a command
- *  after "--", or (taintwall-mcp 0.8.0) `--remote <https url>`. Any version is accepted. */
+ *  after "--", or (taintwall-mcp 0.9.0) `--remote <https url>`. Any version is accepted. */
 export function isGuarded(s) {
   const u = unwrapCmd(s.command, Array.isArray(s.args) ? s.args.map(String) : []);
   const cmd = basename(String(u.command ?? "")).replace(/\.(cmd|exe)$/i, "");
@@ -235,11 +235,11 @@ function remoteKind(s) {
   return /^wss?:\/\//i.test(String(s.url ?? "")) ? "ws" : "unknown";
 }
 
-/** How to put a remote server behind taintwall-mcp 0.8.0 by hand. Nothing here is run or written by this script. */
+/** How to put a remote server behind taintwall-mcp 0.9.0 by hand. Nothing here is run or written by this script. */
 export function remoteSetup(s) {
   const kind = remoteKind(s);
   if (kind === "sse" || kind === "ws") {
-    return { supported: false, reason: `taintwall-mcp 0.8.0 guards Streamable HTTP servers only. Legacy ${kind === "sse" ? "HTTP+SSE" : "WebSocket"} servers are not supported, so this one cannot go through it yet` };
+    return { supported: false, reason: `taintwall-mcp 0.9.0 guards Streamable HTTP servers only. Legacy ${kind === "sse" ? "HTTP+SSE" : "WebSocket"} servers are not supported, so this one cannot go through it yet` };
   }
   if (kind === "unknown") {
     return { supported: false, reason: "the entry does not say its transport. The --remote form fits only a Streamable HTTP server (type http); check the server's docs first" };
@@ -271,8 +271,8 @@ export function status(s) {
   if (s.disabled === true) return "disabled";
   if (isRemote(s)) {
     return remoteSetup(s).supported
-      ? "remote (not guarded: taintwall-mcp 0.8.0 can guard it with --remote; set that up by hand, see remoteSetup)"
-      : "remote (not guarded, and taintwall-mcp 0.8.0 cannot guard it: see remoteSetup.reason)";
+      ? "remote (not guarded: taintwall-mcp 0.9.0 can guard it with --remote; set that up by hand, see remoteSetup)"
+      : "remote (not guarded, and taintwall-mcp 0.9.0 cannot guard it: see remoteSetup.reason)";
   }
   if (!s.command) return "unknown (no command)";
   if (isGuarded(s)) return "guarded";
@@ -363,7 +363,7 @@ function wrap(o, project) {
     if (!r.supported) throw new UserError(`${o.name} is a remote server. This plugin does not rewrite remote entries. Nothing was changed. Also, ${r.reason}`);
     throw new UserError([
       `${o.name} is a remote server. This plugin does not rewrite remote entries. Nothing was changed.`,
-      `taintwall-mcp 0.8.0 can guard it if you set it up yourself. Replace the entry with a stdio entry that runs:`,
+      `taintwall-mcp 0.9.0 can guard it if you set it up yourself. Replace the entry with a stdio entry that runs:`,
       `  npx ${r.entry.args.map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(" ")}`,
       `and save the key in your own terminal (pick a secret name for <name>):`,
       ...r.secretCommands.map((c) => `  ${c}`),
